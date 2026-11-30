@@ -776,6 +776,7 @@ export type RoleId =
   | "sales-manager"
   | "rosebank-sales"
   | "branch-manager"
+  | "branch-receptionist"
   | "cafe-manager"
   | "community-manager"
   | "finance"
@@ -1036,6 +1037,27 @@ export const ROLES: RoleDef[] = [
       cafe: true,
       content: true,
     },
+  },
+  {
+    id: "branch-receptionist",
+    user: "Branch Receptionist",
+    initials: "BR",
+    title: "Branch Receptionist",
+    scope: "Assigned branch",
+    nav: [
+      "/",
+      "/tenants",
+      "/facilities",
+      "/bookings",
+      "/support",
+      "/community",
+      "/content",
+      "/cafe",
+      "/marketplace",
+      "/messaging",
+      "/notifications",
+    ],
+    communityModules: all(true),
   },
   {
     id: "community-manager",

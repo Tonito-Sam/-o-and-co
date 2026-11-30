@@ -14,7 +14,7 @@ create extension if not exists "uuid-ossp";
 do $$ begin
   create type public.app_role as enum (
     'superadmin','group_ceo','sales_manager','rosebank_sales','branch_manager',
-    'community_manager','finance','tenant_admin','member'
+    'branch_receptionist','community_manager','finance','tenant_admin','member'
   );
 exception when duplicate_object then null; end $$;
 

@@ -116,6 +116,7 @@ const communityRoleIds: Record<string, RoleId> = {
   sales_manager: "sales-manager",
   rosebank_sales: "rosebank-sales",
   branch_manager: "branch-manager",
+  branch_receptionist: "branch-receptionist",
   community_manager: "community-manager",
   cafe_manager: "cafe-manager",
   finance: "finance",
@@ -128,6 +129,7 @@ const communityRoleLabels: Record<string, string> = {
   sales_manager: "Sales Manager",
   rosebank_sales: "Branch Sales",
   branch_manager: "Branch Manager",
+  branch_receptionist: "Branch Receptionist",
   community_manager: "Community Manager",
   cafe_manager: "Café Manager",
   finance: "Finance",
@@ -333,6 +335,7 @@ const isOfficeCoEmail = (email: string | null) => {
 
 const assignableRoles = [
   { value: "branch_manager", label: "Branch manager", scope: "branch" },
+  { value: "branch_receptionist", label: "Branch receptionist", scope: "branch" },
   { value: "cafe_manager", label: "Café manager", scope: "branch" },
   { value: "community_manager", label: "Community manager", scope: "branch" },
   { value: "rosebank_sales", label: "Branch sales", scope: "branch" },
@@ -352,7 +355,7 @@ function StaffRoleAssignments({ isPlatformAdmin }: { isPlatformAdmin: boolean })
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const managerRoles = assignableRoles.filter((item) =>
-    isPlatformAdmin || ["cafe_manager", "community_manager"].includes(item.value),
+    isPlatformAdmin || ["branch_receptionist", "cafe_manager", "community_manager"].includes(item.value),
   );
   const branchManagerBranchIds = role.branchIds ?? [];
 
@@ -495,7 +498,7 @@ function StaffRoleAssignments({ isPlatformAdmin }: { isPlatformAdmin: boolean })
                   <p className="truncate text-sm font-medium">{profile?.full_name || profile?.email || assignment.user_id}</p>
                   <p className="text-xs capitalize text-muted-foreground">{label} · {branch?.name ?? "All branches"}</p>
                 </div>
-                {(isPlatformAdmin || (branch && visibleBranches.some((item) => item.id === branch.id) && ["cafe_manager", "community_manager"].includes(assignment.role))) && (
+                {(isPlatformAdmin || (branch && visibleBranches.some((item) => item.id === branch.id) && ["branch_receptionist", "cafe_manager", "community_manager"].includes(assignment.role))) && (
                   <Button variant="ghost" size="icon" aria-label={`Remove ${label}`} onClick={() => void saveAssignment(assignment.user_id, assignment.role, assignment.branch_id, false)} disabled={saving}>
                     <Trash2 className="size-4" />
                   </Button>
