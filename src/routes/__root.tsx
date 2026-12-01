@@ -140,6 +140,8 @@ function isPublicRoute(pathname: string) {
     pathname.startsWith("/auth") ||
     pathname === "/welcome" ||
     pathname.startsWith("/welcome/") ||
+    pathname === "/privacy" ||
+    pathname === "/terms" ||
     pathname.startsWith("/checkin") ||
     pathname.startsWith("/virtual-tour/") ||
     pathname === "/union-station" ||
