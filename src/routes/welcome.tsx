@@ -1164,20 +1164,32 @@ function Footer() {
         <BranchContactCards className="grid gap-6 sm:grid-cols-2 lg:col-span-2" />
         {[
           { t: "Company", l: ["About", "Careers", "Press", "Contact"] },
-          { t: "Legal", l: ["Terms", "Privacy (POPIA)", "Security", "Cookies"] },
+          {
+            t: "Legal",
+            l: [
+              { label: "Terms and Conditions", href: "/terms" },
+              { label: "Privacy Policy (POPIA)", href: "/privacy" },
+              { label: "Security", href: "/privacy#security" },
+              { label: "Cookies", href: "/privacy#cookies" },
+            ],
+          },
         ].map((c) => (
           <div key={c.t}>
             <div className="text-xs uppercase tracking-wider text-muted-foreground font-medium mb-3">
               {c.t}
             </div>
             <ul className="space-y-2 text-foreground/80">
-              {c.l.map((i) => (
-                <li key={i}>
-                  <a href="#" className="hover:text-foreground">
-                    {i}
-                  </a>
-                </li>
-              ))}
+              {c.l.map((item) => {
+                const label = typeof item === "string" ? item : item.label;
+                const href = typeof item === "string" ? "#" : item.href;
+                return (
+                  <li key={label}>
+                    <a href={href} className="hover:text-foreground">
+                      {label}
+                    </a>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ))}

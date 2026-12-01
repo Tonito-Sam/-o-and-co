@@ -14,10 +14,12 @@ import { Route as UnionStationAdminRouteImport } from './routes/union-station-ad
 import { Route as UnionStationRouteImport } from './routes/union-station'
 import { Route as TourRequestRouteImport } from './routes/tour-request'
 import { Route as TourCalendarRouteImport } from './routes/tour-calendar'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TenantsRouteImport } from './routes/tenants'
 import { Route as TenantAccessRouteImport } from './routes/tenant-access'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as StaffRouteImport } from './routes/staff'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as OutreachRouteImport } from './routes/outreach'
 import { Route as OrganizationRouteImport } from './routes/organization'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
@@ -80,6 +82,11 @@ const TourCalendarRoute = TourCalendarRouteImport.update({
   path: '/tour-calendar',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TenantsRoute = TenantsRouteImport.update({
   id: '/tenants',
   path: '/tenants',
@@ -98,6 +105,11 @@ const SupportRoute = SupportRouteImport.update({
 const StaffRoute = StaffRouteImport.update({
   id: '/staff',
   path: '/staff',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OutreachRoute = OutreachRouteImport.update({
@@ -303,10 +315,12 @@ export interface FileRoutesByFullPath {
   '/onboarding': typeof OnboardingRoute
   '/organization': typeof OrganizationRoute
   '/outreach': typeof OutreachRoute
+  '/privacy': typeof PrivacyRoute
   '/staff': typeof StaffRoute
   '/support': typeof SupportRoute
   '/tenant-access': typeof TenantAccessRoute
   '/tenants': typeof TenantsRoute
+  '/terms': typeof TermsRoute
   '/tour-calendar': typeof TourCalendarRoute
   '/tour-request': typeof TourRequestRoute
   '/union-station': typeof UnionStationRoute
@@ -350,10 +364,12 @@ export interface FileRoutesByTo {
   '/onboarding': typeof OnboardingRoute
   '/organization': typeof OrganizationRoute
   '/outreach': typeof OutreachRoute
+  '/privacy': typeof PrivacyRoute
   '/staff': typeof StaffRoute
   '/support': typeof SupportRoute
   '/tenant-access': typeof TenantAccessRoute
   '/tenants': typeof TenantsRoute
+  '/terms': typeof TermsRoute
   '/tour-calendar': typeof TourCalendarRoute
   '/tour-request': typeof TourRequestRoute
   '/union-station': typeof UnionStationRoute
@@ -398,10 +414,12 @@ export interface FileRoutesById {
   '/onboarding': typeof OnboardingRoute
   '/organization': typeof OrganizationRoute
   '/outreach': typeof OutreachRoute
+  '/privacy': typeof PrivacyRoute
   '/staff': typeof StaffRoute
   '/support': typeof SupportRoute
   '/tenant-access': typeof TenantAccessRoute
   '/tenants': typeof TenantsRoute
+  '/terms': typeof TermsRoute
   '/tour-calendar': typeof TourCalendarRoute
   '/tour-request': typeof TourRequestRoute
   '/union-station': typeof UnionStationRoute
@@ -447,10 +465,12 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/organization'
     | '/outreach'
+    | '/privacy'
     | '/staff'
     | '/support'
     | '/tenant-access'
     | '/tenants'
+    | '/terms'
     | '/tour-calendar'
     | '/tour-request'
     | '/union-station'
@@ -494,10 +514,12 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/organization'
     | '/outreach'
+    | '/privacy'
     | '/staff'
     | '/support'
     | '/tenant-access'
     | '/tenants'
+    | '/terms'
     | '/tour-calendar'
     | '/tour-request'
     | '/union-station'
@@ -541,10 +563,12 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/organization'
     | '/outreach'
+    | '/privacy'
     | '/staff'
     | '/support'
     | '/tenant-access'
     | '/tenants'
+    | '/terms'
     | '/tour-calendar'
     | '/tour-request'
     | '/union-station'
@@ -589,10 +613,12 @@ export interface RootRouteChildren {
   OnboardingRoute: typeof OnboardingRoute
   OrganizationRoute: typeof OrganizationRoute
   OutreachRoute: typeof OutreachRoute
+  PrivacyRoute: typeof PrivacyRoute
   StaffRoute: typeof StaffRoute
   SupportRoute: typeof SupportRoute
   TenantAccessRoute: typeof TenantAccessRoute
   TenantsRoute: typeof TenantsRoute
+  TermsRoute: typeof TermsRoute
   TourCalendarRoute: typeof TourCalendarRoute
   TourRequestRoute: typeof TourRequestRoute
   UnionStationRoute: typeof UnionStationRoute
@@ -651,6 +677,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TourCalendarRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tenants': {
       id: '/tenants'
       path: '/tenants'
@@ -677,6 +710,13 @@ declare module '@tanstack/react-router' {
       path: '/staff'
       fullPath: '/staff'
       preLoaderRoute: typeof StaffRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/outreach': {
@@ -967,10 +1007,12 @@ const rootRouteChildren: RootRouteChildren = {
   OnboardingRoute: OnboardingRoute,
   OrganizationRoute: OrganizationRoute,
   OutreachRoute: OutreachRoute,
+  PrivacyRoute: PrivacyRoute,
   StaffRoute: StaffRoute,
   SupportRoute: SupportRoute,
   TenantAccessRoute: TenantAccessRoute,
   TenantsRoute: TenantsRoute,
+  TermsRoute: TermsRoute,
   TourCalendarRoute: TourCalendarRoute,
   TourRequestRoute: TourRequestRoute,
   UnionStationRoute: UnionStationRoute,

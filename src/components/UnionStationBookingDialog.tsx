@@ -415,6 +415,12 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
                     </Button>
                   </div>
                 )}
+                {formStep === 2 && (
+                  <p className="w-full text-right text-xs text-muted-foreground">
+                    Submitting shares your details under our{" "}
+                    <a href="/privacy" className="underline hover:text-foreground">Privacy Policy</a>.
+                  </p>
+                )}
               </div>
             )}
           </Tabs>

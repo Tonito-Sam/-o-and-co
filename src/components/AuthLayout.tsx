@@ -60,6 +60,14 @@ export function AuthLayout({
           {subtitle && <p className="mt-2 text-sm text-muted-foreground">{subtitle}</p>}
           <div className="mt-8">{children}</div>
           {footer && <div className="mt-8 text-xs text-muted-foreground text-center">{footer}</div>}
+          <nav aria-label="Legal information" className="mt-8 flex justify-center gap-5 text-xs text-muted-foreground">
+            <Link to="/terms" className="underline underline-offset-4 hover:text-foreground">
+              Terms and Conditions
+            </Link>
+            <Link to="/privacy" className="underline underline-offset-4 hover:text-foreground">
+              Privacy Policy
+            </Link>
+          </nav>
         </div>
       </div>
     </div>

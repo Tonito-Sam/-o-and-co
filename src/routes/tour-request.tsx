@@ -73,7 +73,10 @@ function TourRequest() {
           <Input id="company" required placeholder="Your company" value={form.company} onChange={(e) => setForm((prev) => ({ ...prev, company: e.target.value }))} />
         </div>
         <Button type="submit" className="w-full" disabled={submitting}>{submitting ? "Saving details…" : branch === "union-station" ? "Choose a visit time" : "Book a tour"}</Button>
-        <p className="text-[11px] text-muted-foreground">Your details are saved to the CRM before you choose a date and time. No sign-in or sign-up is required.</p>
+        <p className="text-[11px] text-muted-foreground">
+          Your details are saved to the CRM before you choose a date and time. No sign-in or sign-up is required.{" "}
+          <a href="/privacy" className="underline hover:text-foreground">Read our Privacy Policy</a>.
+        </p>
       </form>
     </AuthLayout>
   );

@@ -2,12 +2,14 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   Building2,
+  CalendarDays,
   Check,
   Copy,
   KeyRound,
   LoaderCircle,
   RefreshCw,
   Share2,
+  Trash2,
   UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -33,6 +35,14 @@ type OrganizationMembership = {
 
 type BranchOption = { id: string; name: string };
 type OrganizationOption = { id: string; name: string; normalized_name: string };
+type VenueRequest = {
+  id: string;
+  reference: string | null;
+  event_type: string;
+  event_date: string;
+  status: string;
+  cancelled_at: string | null;
+};
 
 function Account() {
   const { role, updateFullName } = useRole();
@@ -75,8 +85,13 @@ function Account() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [updatingPassword, setUpdatingPassword] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [venueRequests, setVenueRequests] = useState<VenueRequest[]>([]);
+  const [cancellingRequestId, setCancellingRequestId] = useState("");
+  const [requestingDeletion, setRequestingDeletion] = useState(false);
+  const [deletionRequestSent, setDeletionRequestSent] = useState(false);
 
   const loadAccount = useCallback(async () => {
+    setLoadError("");
     const supabase = getSupabaseClient();
     if (!supabase) {
       setLoadError("Authentication is not configured.");
@@ -91,18 +106,27 @@ function Account() {
       return;
     }
     setEmail(userResult.user.email ?? "");
-    const [profileResult, branchesResult] = await Promise.all([
+    const [profileResult, branchesResult, venueRequestsResult] = await Promise.all([
       supabase
         .from("profiles")
         .select("full_name,work_branch_id")
         .eq("id", userResult.user.id)
         .maybeSingle(),
       supabase.from("branches").select("id,name").eq("status", "live").order("name"),
+      supabase
+        .from("union_station_requests")
+        .select("id,reference,event_type,event_date,status,cancelled_at")
+        .eq("submitted_by", userResult.user.id)
+        .gte("event_date", new Date().toISOString().slice(0, 10))
+        .order("event_date")
+        .limit(100),
     ]);
     if (profileResult.error) setLoadError(profileResult.error.message);
     if (branchesResult.error) setLoadError(branchesResult.error.message);
+    if (venueRequestsResult.error) setLoadError(venueRequestsResult.error.message);
     const profile = profileResult.data;
     setBranches((branchesResult.data ?? []) as BranchOption[]);
+    setVenueRequests((venueRequestsResult.data ?? []) as VenueRequest[]);
     setWorkBranchId(profile?.work_branch_id ?? (canSelectGlobalWide ? "global-wide" : ""));
     if (isPlatformStaff) {
       const { data, error } = await supabase
@@ -315,6 +339,55 @@ function Account() {
         toast.error("Could not open the share dialog.");
       }
     }
+  };
+
+  const cancelVenueRequest = async (request: VenueRequest) => {
+    const reference = request.reference || request.event_type;
+    if (
+      !window.confirm(
+        `Cancel the future Union Station request ${reference}? This cannot be undone. Invoiced or confirmed arrangements must be handled by the venue team; cancellation does not automatically issue a refund.`,
+      )
+    )
+      return;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      toast.error("The venue booking service is unavailable.");
+      return;
+    }
+    setCancellingRequestId(request.id);
+    const { error } = await supabase.rpc("cancel_own_union_station_request", {
+      p_request_id: request.id,
+    });
+    setCancellingRequestId("");
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success(`Venue request ${reference} cancelled.`);
+    await loadAccount();
+  };
+
+  const requestAccountDeletion = async () => {
+    if (
+      !window.confirm(
+        "Submit an account deletion request for Office & Co to review? This will not immediately delete your account or sign you out. Some billing, booking, legal, or shared organization records may need to be retained.",
+      )
+    )
+      return;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      toast.error("Account services are unavailable.");
+      return;
+    }
+    setRequestingDeletion(true);
+    const { error } = await supabase.rpc("request_account_deletion");
+    setRequestingDeletion(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    setDeletionRequestSent(true);
+    toast.success("Account deletion request submitted for review.");
   };
 
   const isOrganizationMember = membershipRole !== null;
@@ -596,6 +669,97 @@ function Account() {
               disabled={updatingPassword || loading || !newPassword || !confirmPassword}
             >
               {updatingPassword ? "Updating password…" : "Update password"}
+            </Button>
+          </section>
+
+          <section className="border-b p-5 md:p-7">
+            <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+              <CalendarDays className="size-4 text-muted-foreground" />
+              Union Station venue requests
+            </h2>
+            <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
+              You can cancel future requests while they are submitted, in review, or quoted.
+              Invoiced or confirmed arrangements must be handled by the venue team; refunds and fees
+              follow the applicable agreement.
+            </p>
+            {venueRequests.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No future venue requests are linked to this account.
+              </p>
+            ) : (
+              <ul className="max-w-2xl divide-y rounded-md border">
+                {venueRequests.map((request) => {
+                  const canCancel =
+                    !request.cancelled_at &&
+                    ["submitted", "in_review", "quoted"].includes(request.status);
+                  const needsOffice =
+                    !request.cancelled_at &&
+                    ["invoiced", "approved", "confirmed"].includes(request.status);
+                  return (
+                    <li
+                      key={request.id}
+                      className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div>
+                        <p className="text-sm font-medium">
+                          {request.reference || request.event_type}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {request.event_type} · {request.event_date} ·{" "}
+                          {request.cancelled_at ? "Cancelled" : request.status.replace(/_/g, " ")}
+                        </p>
+                      </div>
+                      {canCancel ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void cancelVenueRequest(request)}
+                          disabled={cancellingRequestId === request.id}
+                        >
+                          {cancellingRequestId === request.id ? "Cancelling…" : "Cancel request"}
+                        </Button>
+                      ) : needsOffice ? (
+                        <a
+                          className="text-sm font-medium text-brand underline"
+                          href={`mailto:info@officeandco.co.za?subject=${encodeURIComponent(`Cancel venue request ${request.reference || request.event_type}`)}`}
+                        >
+                          Contact the venue team
+                        </a>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section className="border-b p-5 md:p-7">
+            <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+              <Trash2 className="size-4 text-muted-foreground" />
+              Account deletion
+            </h2>
+            <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
+              Submit a request for Office &amp; Co to review. Your account remains active until it
+              is processed. Records required for legal, billing, security, or other users’
+              organization history may be retained or de-identified.
+            </p>
+            {deletionRequestSent && (
+              <p className="mb-3 text-sm text-emerald-700" role="status">
+                Your request is in the support queue. You can follow up from the{" "}
+                <a href="/support" className="underline">
+                  Support page
+                </a>
+                .
+              </p>
+            )}
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => void requestAccountDeletion()}
+              disabled={requestingDeletion || loading}
+            >
+              {requestingDeletion ? "Submitting request…" : "Request account deletion"}
             </Button>
           </section>
 

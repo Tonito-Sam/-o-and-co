@@ -500,6 +500,7 @@ function PublicUnionStation() {
                 </div>
               )}
               {formStep === 2 && !eventPlanIsComplete && <p className="mt-2 text-center text-xs text-muted-foreground">Complete the required event details to request your quote.</p>}
+              {formStep === 2 && <p className="mt-3 text-center text-xs text-muted-foreground">Submitting shares your details under our <a href="/privacy" className="underline hover:text-foreground">Privacy Policy</a>.</p>}
             </aside>
           </div>
           <details className="card-soft p-4">

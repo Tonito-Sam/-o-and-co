@@ -152,11 +152,11 @@ function SignUp() {
         </div>
         <label className="flex items-start gap-2 text-xs text-muted-foreground">
           <Checkbox required className="mt-0.5" /> I agree to the{" "}
-          <a href="#" className="text-brand">
+          <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand">
             Terms
           </a>{" "}
           and{" "}
-          <a href="#" className="text-brand">
+          <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-brand">
             Privacy Policy
           </a>
           .
