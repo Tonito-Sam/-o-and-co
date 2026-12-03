@@ -41,6 +41,8 @@ type TenantLeaseSummary = {
   rental_end_date: string | null;
 };
 
+const PORTFOLIO_BRANCH_SLUGS = new Set(["kyalami", "rosebank", "union-station"]);
+
 function Facilities() {
   const { role, isLoading } = useRole();
   const navigate = useNavigate();
@@ -101,7 +103,9 @@ function Facilities() {
       return;
     }
 
-    let allowedBranches = (branchResult.data ?? []) as Branch[];
+    let allowedBranches = ((branchResult.data ?? []) as Branch[]).filter((branch) =>
+      PORTFOLIO_BRANCH_SLUGS.has(branch.slug),
+    );
     if (isBranchManager) {
       const assignedNames = new Set(assignedBranchNames.map((name) => name.trim().toLowerCase()));
       allowedBranches = allowedBranches.filter(
@@ -314,7 +318,7 @@ function Facilities() {
   ).length;
   const showBranchContext = isGlobalFacilitiesManager || (isBranchManager && branches.length > 1);
   const portfolioDescription = isGlobalFacilitiesManager
-    ? "Live facility, office, meeting-room, parking, and equipment records across branches."
+    ? "Live facility, office, meeting-room, parking, and equipment records across Kyalami, Rosebank, and Union Station."
     : isBranchManager
       ? branches.length > 1
         ? "Live facility and office-space inventory across your assigned branches."
