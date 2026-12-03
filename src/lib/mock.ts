@@ -787,6 +787,9 @@ export type RoleId =
   | "organization-member"
   | "member";
 
+export const hasBranchManagerPrivileges = (roleId: RoleId): boolean =>
+  roleId === "branch-manager" || roleId === "community-manager";
+
 export type CommunityModuleKey = "community" | "events" | "marketplace" | "cafe" | "content";
 
 export const COMMUNITY_MODULES: { key: CommunityModuleKey; label: string; url: string }[] = [

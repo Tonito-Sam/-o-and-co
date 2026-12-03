@@ -5,6 +5,7 @@ import {
   type RoleDef,
   type RoleId,
   type CommunityModuleKey,
+  hasBranchManagerPrivileges,
 } from "@/lib/mock";
 import { getSupabaseClient } from "@/lib/supabase";
 
@@ -46,6 +47,7 @@ const FACILITY_ROLES = new Set<RoleId>([
   "group-ceo",
   "finance",
   "branch-manager",
+  "community-manager",
 ]);
 
 const urlToKey = new Map<string, CommunityModuleKey>(COMMUNITY_MODULES.map((m) => [m.url, m.key]));
@@ -345,9 +347,9 @@ export function RoleProvider({ children }: { children: ReactNode }) {
           ...(!isGlobalBranchRole && assignedBranchName ? { branch: assignedBranchName } : {}),
           branchIds: assignedBranchIds,
           branchNames: assignedBranchNames,
-          ...(roleDefinition.id === "branch-manager"
+          ...(hasBranchManagerPrivileges(roleDefinition.id)
             ? {
-                title: `Branch Manager · ${assignedBranchNames.join(" + ")}`,
+                title: `${roleDefinition.id === "community-manager" ? "Community Manager" : "Branch Manager"} · ${assignedBranchNames.join(" + ")}`,
                 scope: `${assignedBranchNames.join(", ")} · Branch management`,
               }
             : {}),
@@ -371,6 +373,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     "finance",
     "branch-manager",
     "tenant-admin",
+    "community-manager",
   ].includes(role.id);
 
   const getRoleAccess = useCallback(
@@ -397,14 +400,14 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   const canAccessUrl = useCallback(
     (url: string) => {
       const path = url.split("?")[0];
-      if (path === "/notifications") return false;
+      if (path === "/notifications") return true;
       if (path === "/content") return true;
       if (path === "/facilities") return FACILITY_ROLES.has(role.id) && role.nav.includes(path);
       if (
         ["tenant-admin", "organization-admin", "organization-member"].includes(role.id) &&
         ["/facilities", "/events"].includes(path)
       ) return false;
-      if (["/union-station", "/union-station-admin"].includes(path) && role.id === "branch-manager") {
+      if (["/union-station", "/union-station-admin"].includes(path) && hasBranchManagerPrivileges(role.id)) {
         const assignedBranches = role.branchNames?.length
           ? role.branchNames
           : [role.branch ?? ""];

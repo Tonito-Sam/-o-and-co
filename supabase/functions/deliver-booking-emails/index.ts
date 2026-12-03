@@ -6,7 +6,7 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-type EmailEvent = "request_received" | "finance_quote_ready" | "invoice_sent" | "booking_confirmed" | "booking_declined";
+type EmailEvent = "request_received" | "finance_quote_ready" | "customer_quote_ready" | "union_station_quote_ready" | "invoice_sent" | "booking_confirmed" | "booking_declined";
 type OutboxRow = {
   id: string;
   booking_id: string;
@@ -89,6 +89,28 @@ function emailContent(row: OutboxRow) {
     heading = "A branch quote is ready for Finance";
     intro = `Review and issue the invoice in WorkspaceOS Billing. Proposed quote: R${Number(data.quote_amount_zar ?? 0).toLocaleString("en-ZA")}.`;
     detailRows.push(["Quote notes", String(data.quote_notes ?? "None provided")]);
+  } else if (row.event === "customer_quote_ready") {
+    subject = `Your booking quote · ${reference}`;
+    heading = `Your quote is ready${data.contact_name ? `, ${String(data.contact_name)}` : ""}`;
+    intro = `${branch} has prepared a quote for your booking request.`;
+    detailRows.push(
+      ["Quote amount", `R${Number(data.amount_zar ?? 0).toLocaleString("en-ZA")}`],
+      ["Quote notes", String(data.quote_notes ?? "None provided")],
+    );
+  } else if (row.event === "union_station_quote_ready") {
+    subject = `Your Union Station event quote · ${reference}`;
+    heading = `Your event quote is ready${data.contact_name ? `, ${String(data.contact_name)}` : ""}`;
+    intro = `Our events team has prepared a quote for your Union Station enquiry.`;
+    detailRows.push(
+      ["Event type", String(data.event_type ?? "Event")],
+      ["Quote amount", `R${Number(data.amount_zar ?? 0).toLocaleString("en-ZA")}`],
+      ["Room layout", String(data.layout ?? "To be discussed")],
+      ["Catering", String(data.catering ?? "Not specified")],
+      ["Menu requirements", String(data.menu_requirements ?? "None specified")],
+      ["Equipment hire", String(data.equipment_requirements ?? "None specified")],
+      ["AV and production", Array.isArray(data.av_addons) ? data.av_addons.map(String).join(", ") || "None specified" : String(data.av_addons ?? "None specified")],
+      ["Quote notes", String(data.quote_notes ?? "None provided")],
+    );
   } else if (row.event === "invoice_sent") {
     subject = `Your booking invoice · ${String(data.invoice_reference ?? reference)}`;
     heading = "Your space request has been priced";

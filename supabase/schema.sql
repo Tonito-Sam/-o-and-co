@@ -895,6 +895,23 @@ create policy invoices_scope on public.invoices for all to authenticated using (
 create index if not exists idx_invoices_status on public.invoices(status);
 create trigger trg_invoices_touch before update on public.invoices for each row execute function public.touch_updated_at();
 
+create table if not exists public.invoice_email_outbox (
+  id uuid primary key default gen_random_uuid(),
+  invoice_id uuid not null references public.invoices(id) on delete cascade,
+  recipient_email text not null,
+  payload jsonb not null default '{}'::jsonb,
+  status text not null default 'pending' check (status in ('pending', 'sending', 'sent', 'failed')),
+  attempts integer not null default 0,
+  last_error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  sent_at timestamptz,
+  unique (invoice_id, recipient_email)
+);
+alter table public.invoice_email_outbox enable row level security;
+revoke all on public.invoice_email_outbox from anon, authenticated;
+grant all on public.invoice_email_outbox to service_role;
+
 create table if not exists public.payments (
   id         uuid primary key default gen_random_uuid(),
   invoice_id uuid not null references public.invoices(id) on delete cascade,

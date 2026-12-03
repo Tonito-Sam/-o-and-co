@@ -11,11 +11,18 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatZAR, type CafeProduct, type Invoice, downloadInvoicePdf } from "@/lib/mock";
+import {
+  formatZAR,
+  hasBranchManagerPrivileges,
+  type CafeProduct,
+  type Invoice,
+  downloadInvoicePdf,
+} from "@/lib/mock";
 import { useRole } from "@/lib/role-context";
 import { BellRing, CheckCircle2, Coffee, Plus, ShoppingBag, Minus, Trash2, ChefHat, Store, History, ReceiptText, CreditCard, Wallet, LoaderCircle, RefreshCw, Package, Download, Upload, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 import { getSupabaseClient } from "@/lib/supabase";
+import { dispatchInvoiceEmail } from "@/lib/invoice-email";
 import { resumePaystackModal } from "@/lib/paystack-modal";
 
 async function getEdgeFunctionErrorMessage(error: { message: string; context: unknown }) {
@@ -83,9 +90,10 @@ function Cafe() {
   const { view, payment_reference: paymentReference } = Route.useSearch();
   const navigate = useNavigate();
   const isCafeManager = role.id === "cafe-manager";
+  const isBranchManager = hasBranchManagerPrivileges(role.id);
   const isAdmin = ["branch-manager", "cafe-manager", "community-manager", "lydia-admin"].includes(role.id);
-  const canManagePantry = ["branch-manager", "cafe-manager"].includes(role.id);
-  const canReviewRestockRequests = role.id === "branch-manager";
+  const canManagePantry = isBranchManager || role.id === "cafe-manager";
+  const canReviewRestockRequests = isBranchManager;
   const defaultTab = isAdmin ? "admin" : "shop";
   const initialTab = view === "kitchen" && isAdmin ? "kitchen" : defaultTab;
   const [tab, setTab] = useState(initialTab);
@@ -97,7 +105,7 @@ function Cafe() {
   const organizationScoped = ["tenant-admin", "organization-admin", "organization-member"].includes(role.id);
   const branch = organizationScoped
     ? role.branch ?? ""
-    : isCafeManager || role.id === "branch-manager" || role.id === "community-manager"
+    : isCafeManager || isBranchManager
       ? assignedBranch || workBranch
       : assignedBranch || workBranch || liveBranches[0] || "";
   const canPickCafeBranch = (role.branchIds?.length ?? 0) > 1;
@@ -237,7 +245,7 @@ function Cafe() {
         {productsError && <p role="alert" className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm">Café catalog unavailable: {productsError}</p>}
         {isAdmin && <TabsContent value="admin"><AdminPanel defaultBranch={branch} liveBranches={liveBranches} canPickBranch={canPickCafeBranch} products={products} loading={productsLoading} onReload={() => setReloadKey((key) => key + 1)} /></TabsContent>}
         {isAdmin && <TabsContent value="kitchen"><KitchenBoard defaultBranch={branch} canPickBranch={canPickCafeBranch} /></TabsContent>}
-        {canManagePantry && <TabsContent value="pantry"><PantryBoard defaultBranch={branch} canPickBranch={role.id === "branch-manager"} canReviewRequests={canReviewRestockRequests} /></TabsContent>}
+        {canManagePantry && <TabsContent value="pantry"><PantryBoard defaultBranch={branch} canPickBranch={isBranchManager} canReviewRequests={canReviewRestockRequests} /></TabsContent>}
         <TabsContent value={tab === "cart" ? "cart" : "shop"} forceMount>
           <Shop
             view={tab === "cart" ? "cart" : "shop"}
@@ -1432,6 +1440,17 @@ function Shop({ view, defaultBranch, liveBranches, canPickBranch, paystackEnable
       if (error) throw new Error(error.message);
 
       const order = data as CafeCheckoutResult;
+      if (order.invoice_id) {
+        try {
+          await dispatchInvoiceEmail(order.invoice_id);
+        } catch (cause) {
+          toast.warning(
+            `The café order was placed, but its invoice email needs attention: ${
+              cause instanceof Error ? cause.message : "delivery failed"
+            }`,
+          );
+        }
+      }
       if (method === "Paystack") {
         const { data: payment, error: paymentError } = await supabase.functions.invoke("initialize-cafe-payment", {
           body: { order_id: order.order_id },

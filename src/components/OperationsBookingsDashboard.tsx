@@ -15,8 +15,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { type RoleDef } from "@/lib/mock";
+import { hasBranchManagerPrivileges, type RoleDef } from "@/lib/mock";
 import { getSupabaseClient } from "@/lib/supabase";
+import { dispatchInvoiceEmail } from "@/lib/invoice-email";
 import { toast } from "sonner";
 
 type RelatedBranch = { name: string } | { name: string }[] | null;
@@ -114,7 +115,7 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
   const [savingAction, setSavingAction] = useState(false);
   const [includedHours, setIncludedHours] = useState("3");
   const [overageRate, setOverageRate] = useState("450");
-  const branchScope = role.id === "branch-manager" ? (role.branchIds ?? []).join(",") : "all";
+  const branchScope = hasBranchManagerPrivileges(role.id) ? (role.branchIds ?? []).join(",") : "all";
   const canEditFacilityBookingRules = [
     "superadmin",
     "group-admin",
@@ -123,8 +124,7 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
     "crm-manager",
     "sales-manager",
   ].includes(role.id);
-  const canManageBookings = [
-    "branch-manager",
+  const canManageBookings = hasBranchManagerPrivileges(role.id) || [
     "group-admin",
     "group-ceo",
     "superadmin",
@@ -340,7 +340,7 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
       toast.success("Event-space quote sent to the tenant for approval.");
       return;
     }
-    const { error: quoteError } = await supabase.rpc("submit_one_off_booking_quote", {
+    const { data: emailToken, error: quoteError } = await supabase.rpc("submit_one_off_booking_quote", {
       p_booking_id: quoteBooking.id,
       p_quote_amount_zar: amount,
       p_quote_notes: quoteNotes.trim() || null,
@@ -349,6 +349,13 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
     if (quoteError) {
       toast.error(`Could not save quote: ${quoteError.message}`);
       return;
+    }
+    let quoteEmailSent = false;
+    if (typeof emailToken === "string") {
+      const { data: delivery, error: deliveryError } = await supabase.functions.invoke("deliver-booking-emails", {
+        body: { booking_id: quoteBooking.id, email_token: emailToken },
+      });
+      quoteEmailSent = !deliveryError && delivery?.failed === 0 && delivery?.sent > 0;
     }
     setBookings((current) =>
       current.map((booking) =>
@@ -360,7 +367,11 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
     setQuoteBooking(null);
     setQuoteAmount("");
     setQuoteNotes("");
-    toast.success("Quote saved and sent to Finance for invoicing.");
+    if (quoteEmailSent) {
+      toast.success("Quote saved and emailed to Finance for invoicing.");
+    } else {
+      toast.warning("Quote saved, but its Finance email needs attention.");
+    }
   };
 
   const issueInvoice = async (booking: OperationBooking) => {
@@ -375,7 +386,8 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
       toast.error(`Could not issue invoice: ${invoiceError.message}`);
       return;
     }
-    const result = data as { invoice_reference?: string };
+    const result = data as { invoice_reference?: string; email_token?: string };
+    let invoiceEmailSent = false;
     setBookings((current) =>
       current.map((item) =>
         item.id === booking.id
@@ -388,7 +400,17 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
           : item,
       ),
     );
-    toast.success(`Invoice ${result.invoice_reference ?? "issued"} and sent to the client.`);
+    if (result.email_token) {
+      const { data: delivery, error: deliveryError } = await supabase.functions.invoke("deliver-booking-emails", {
+        body: { booking_id: booking.id, email_token: result.email_token },
+      });
+      invoiceEmailSent = !deliveryError && delivery?.failed === 0 && delivery?.sent > 0;
+    }
+    if (invoiceEmailSent) {
+      toast.success(`Invoice ${result.invoice_reference ?? "issued"} and sent to the client.`);
+    } else {
+      toast.warning(`Invoice ${result.invoice_reference ?? "issued"} is available; email delivery needs attention.`);
+    }
   };
 
   const reviewFacilityBooking = async (
@@ -425,13 +447,35 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
           : item,
       ),
     );
-    toast.success(
-      decision === "approve"
-        ? result.overage_amount_zar
-          ? `Booking approved. ${result.invoice_reference} was issued for the R${result.overage_amount_zar} overage.`
-          : "Booking approved within the tenant's included monthly hours."
-        : "Booking declined; the time slot is available again.",
-    );
+    let invoiceEmailNeedsAttention = false;
+    if (result.invoice_reference && result.overage_amount_zar) {
+      const { data: invoiceRow, error: invoiceLookupError } = await supabase
+        .from("invoices")
+        .select("id")
+        .eq("reference", result.invoice_reference)
+        .maybeSingle();
+      if (invoiceLookupError || !invoiceRow) {
+        invoiceEmailNeedsAttention = true;
+      } else {
+        try {
+          await dispatchInvoiceEmail(invoiceRow.id);
+        } catch (cause) {
+          console.error("Facility booking invoice email failed:", cause);
+          invoiceEmailNeedsAttention = true;
+        }
+      }
+    }
+    if (invoiceEmailNeedsAttention) {
+      toast.warning(`Booking approved. Invoice ${result.invoice_reference} was issued, but email delivery needs attention.`);
+    } else {
+      toast.success(
+        decision === "approve"
+          ? result.overage_amount_zar
+            ? `Booking approved. ${result.invoice_reference} was issued for the R${result.overage_amount_zar} overage.`
+            : "Booking approved within the tenant's included monthly hours."
+          : "Booking declined; the time slot is available again.",
+      );
+    }
   };
 
   const saveFacilityBookingRules = async (event: React.FormEvent<HTMLFormElement>) => {

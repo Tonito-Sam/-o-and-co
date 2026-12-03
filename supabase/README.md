@@ -15,14 +15,17 @@ The public workspace form creates a request, not a confirmed reservation or invo
 
 Union Station has a separate visitor enquiry page (`/union-station`) and internal admin page (`/union-station-admin`). Authorized venue staff prepare quotes in the admin page; quote amounts and notes are recorded in the request and approval history.
 
+The `202612020001_invoice_email_and_in_app_notifications.sql` migration adds an invoice email outbox and routes invoice and one-off booking updates to the in-app notifications page. Invoice emails go to the tenant billing contact, booking/enquiry contact, or (when no explicit contact is present) the active organization admin. Organization members and matching signed-in contacts receive the in-app alert. One-off booking invoices continue through the booking email outbox to avoid duplicate invoice emails. Invoice emails contain the reference, amount, due date, available line items, and a link to Billing; they do not attach a PDF.
+
 To enable email delivery, configure the Supabase project secrets `RESEND_API_KEY` and `EMAIL_FROM`, then deploy the function:
 
 ```sh
 supabase secrets set RESEND_API_KEY=<resend-api-key> EMAIL_FROM="Office & Co <bookings@officeand.co>"
 supabase functions deploy deliver-booking-emails --no-verify-jwt --project-ref <project-ref>
+supabase functions deploy deliver-invoice-emails --project-ref <project-ref>
 ```
 
-Apply the new `202610230001_public_booking_request_workflow.sql` migration with the other migrations. The workflow writes durable outbox rows before delivery; a missing email secret or failed provider request leaves the row available for operational retry and does not roll back the booking request or invoice.
+Apply `202610230001_public_booking_request_workflow.sql` and `202612020001_invoice_email_and_in_app_notifications.sql` with the other migrations. The workflows write durable outbox rows before delivery; a missing email secret or failed provider request does not roll back a booking or invoice, and the delivery error is surfaced in the app.
 
 Existing lease rosters can be imported from the Tenants page as CSV. Export a roster sheet to CSV and include `organization_name`, `branch`, `tier`, `since`, `desks`, and `mrr_zar`; `lease_signed_at` is optional when the historical signature date is unknown. Matching organization profiles are linked by normalized name and branch. New lease tenants should be activated from CRM only after the workspace opportunity is marked contract signed and linked to its organization.
 

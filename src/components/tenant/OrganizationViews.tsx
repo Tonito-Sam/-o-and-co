@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { getSupabaseClient } from "@/lib/supabase";
+import { dispatchInvoiceEmail } from "@/lib/invoice-email";
 import { formatZAR } from "@/lib/mock";
 import { UnionStationBookingDialog } from "@/components/UnionStationBookingDialog";
 
@@ -831,7 +832,16 @@ export function OrganizationBookingsView() {
       return;
     }
     sessionStorage.removeItem("woos.booking-selection");
-    const invoice = data as { reference: string; amount_zar: number };
+    const invoice = data as { invoice_id: string; reference: string; amount_zar: number };
+    try {
+      await dispatchInvoiceEmail(invoice.invoice_id);
+    } catch (cause) {
+      toast.warning(
+        `Booking saved, but its invoice email needs attention: ${
+          cause instanceof Error ? cause.message : "delivery failed"
+        }`,
+      );
+    }
     toast.success(`Booking request submitted. Invoice ${invoice.reference} is ready in Billing.`);
     const context = await getOrganizationContext();
     const supabaseAgain = getSupabaseClient();
@@ -886,13 +896,37 @@ export function OrganizationBookingsView() {
         booking.id === bookingId ? { ...booking, status: result.status } : booking,
       ),
     );
-    toast.success(
-      accept
-        ? result.invoice_reference
-          ? `Quote accepted. Invoice ${result.invoice_reference} is ready in Billing.`
-          : "Quote accepted and booking confirmed."
-        : "Quote declined; the event space is available again.",
-    );
+    let invoiceEmailNeedsAttention = false;
+    if (accept && result.invoice_reference) {
+      const { data: invoiceRow, error: invoiceLookupError } = await supabase
+        .from("invoices")
+        .select("id")
+        .eq("reference", result.invoice_reference)
+        .maybeSingle();
+      if (invoiceLookupError || !invoiceRow) {
+        invoiceEmailNeedsAttention = true;
+      } else {
+        try {
+          await dispatchInvoiceEmail(invoiceRow.id);
+        } catch (cause) {
+          console.error("Facility event invoice email failed:", cause);
+          invoiceEmailNeedsAttention = true;
+        }
+      }
+    }
+    if (invoiceEmailNeedsAttention) {
+      toast.warning(
+        `Quote accepted. Invoice ${result.invoice_reference} is ready in Billing, but email delivery needs attention.`,
+      );
+    } else {
+      toast.success(
+        accept
+          ? result.invoice_reference
+            ? `Quote accepted. Invoice ${result.invoice_reference} is ready in Billing.`
+            : "Quote accepted and booking confirmed."
+          : "Quote declined; the event space is available again.",
+      );
+    }
   };
 
   return (

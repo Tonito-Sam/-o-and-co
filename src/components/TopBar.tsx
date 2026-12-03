@@ -20,6 +20,7 @@ import {
 import { BrandLogo } from "@/components/BrandLogo";
 import { getSupabaseClient } from "@/lib/supabase";
 import { toast } from "sonner";
+import { hasBranchManagerPrivileges } from "@/lib/mock";
 
 export function TopBar() {
   const { role, showCommunity, setShowCommunity, canAccessUrl } = useRole();
@@ -61,7 +62,7 @@ export function TopBar() {
               { label: "Create invoice", href: "/billing" },
               { label: "Review tenant accounts", href: "/tenants" },
             ]
-          : role.id === "branch-manager"
+          : hasBranchManagerPrivileges(role.id)
             ? [
                 { label: "Manage facilities", href: "/facilities" },
                 { label: "Review bookings", href: "/bookings" },
@@ -266,6 +267,12 @@ export function TopBar() {
                   )}
                 </DropdownMenuItem>
               ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild>
+                <Link to="/notifications" className="justify-center font-medium">
+                  View all notifications
+                </Link>
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
 

@@ -17,8 +17,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { getSupabaseClient } from "@/lib/supabase";
+import { dispatchInvoiceEmail } from "@/lib/invoice-email";
 import { useRole } from "@/lib/role-context";
 import { toast } from "sonner";
+import { hasBranchManagerPrivileges } from "@/lib/mock";
 
 type VenueRequest = {
   id: string;
@@ -123,8 +125,8 @@ export function UnionStationPerformanceDashboard({ requestId }: { requestId?: st
   const [quoteNotes, setQuoteNotes] = useState("");
   const [savingQuote, setSavingQuote] = useState(false);
   const [issuingInvoiceId, setIssuingInvoiceId] = useState<string | null>(null);
-  const canQuote = ["branch-manager", "crm-manager", "sales-manager", "group-admin", "group-ceo", "superadmin"].includes(role.id);
-  const canIssueInvoice = ["branch-manager", "crm-manager", "sales-manager", "group-admin", "group-ceo", "superadmin", "finance"].includes(role.id);
+  const canQuote = hasBranchManagerPrivileges(role.id) || ["crm-manager", "sales-manager", "group-admin", "group-ceo", "superadmin"].includes(role.id);
+  const canIssueInvoice = hasBranchManagerPrivileges(role.id) || ["crm-manager", "sales-manager", "group-admin", "group-ceo", "superadmin", "finance"].includes(role.id);
   const pricedItems = quoteItems.map((item) => {
     const quantity = Number(item.quantity) || 0;
     const rate = Number(item.rate) || 0;
@@ -225,7 +227,7 @@ export function UnionStationPerformanceDashboard({ requestId }: { requestId?: st
     const supabase = getSupabaseClient();
     if (!supabase) return;
     setSavingQuote(true);
-    const { error: quoteError } = await supabase.rpc("submit_union_station_quote", {
+    const { data: quoteResult, error: quoteError } = await supabase.rpc("submit_union_station_quote", {
       p_request_id: quoteRequest.id,
       p_quote_amount_zar: amount,
       p_quote_notes: quoteBreakdown,
@@ -242,7 +244,19 @@ export function UnionStationPerformanceDashboard({ requestId }: { requestId?: st
     setQuoteRecipientAddress("");
     setQuoteItems([]);
     setQuoteNotes("");
-    toast.success("Union Station quote saved.");
+    const result = quoteResult as { booking_id: string | null; email_token: string | null };
+    if (result.booking_id && result.email_token) {
+      const { data: delivery, error: deliveryError } = await supabase.functions.invoke("deliver-booking-emails", {
+        body: { booking_id: result.booking_id, email_token: result.email_token },
+      });
+      if (!deliveryError && delivery?.failed === 0 && delivery?.sent > 0) {
+        toast.success("Union Station quote saved and emailed to the contact.");
+      } else {
+        toast.warning("Union Station quote saved, but its email needs attention.");
+      }
+    } else {
+      toast.warning("Union Station quote saved, but no linked booking email could be prepared.");
+    }
   };
 
   const issueInvoice = async (request: VenueRequest) => {
@@ -260,8 +274,17 @@ export function UnionStationPerformanceDashboard({ requestId }: { requestId?: st
     setRequests((current) => current.map((item) => item.id === request.id
       ? { ...item, status: "invoiced" }
       : item));
-    const result = data as { invoice_reference: string };
-    toast.success(`Invoice ${result.invoice_reference} issued.`);
+    const result = data as { invoice_id: string; invoice_reference: string };
+    try {
+      await dispatchInvoiceEmail(result.invoice_id);
+      toast.success(`Invoice ${result.invoice_reference} issued and emailed.`);
+    } catch (cause) {
+      toast.warning(
+        `Invoice ${result.invoice_reference} was issued, but its email needs attention: ${
+          cause instanceof Error ? cause.message : "delivery failed"
+        }`,
+      );
+    }
   };
 
   const activeRequests = requests.filter(
