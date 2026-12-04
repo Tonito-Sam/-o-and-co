@@ -94,6 +94,9 @@ type PublicBookingSpace = {
   can_request: boolean;
 };
 
+const guestCountOptions = (capacity: number) =>
+  Array.from({ length: Math.min(capacity, 1000) }, (_, index) => index + 1);
+
 type BookingTab = "tour" | "space";
 
 /* ------------------------------------------------------------------ */
@@ -797,7 +800,7 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
   const [spaceCompany, setSpaceCompany] = useState("");
   const [spaceBranch, setSpaceBranch] = useState(initialBranch);
   const [spaceId, setSpaceId] = useState("");
-  const [spaceGuests, setSpaceGuests] = useState("8");
+  const [spaceGuests, setSpaceGuests] = useState("1");
   const [spaceDate, setSpaceDate] = useState(tomorrowDate);
   const [spaceStart, setSpaceStart] = useState("09:00");
   const [spaceEnd, setSpaceEnd] = useState("13:00");
@@ -894,6 +897,26 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
       setSpaceId(requestSpaces[0]?.id ?? "");
     }
   }, [requestSpaces, spaceId]);
+  useEffect(() => {
+    const capacity = selectedTourSpace?.capacity;
+    if (capacity === null || capacity === undefined) return;
+    const guests = Number.parseInt(tourGuests, 10);
+    if (!Number.isInteger(guests) || guests < 1) {
+      setTourGuests("1");
+    } else if (guests > capacity) {
+      setTourGuests(String(capacity));
+    }
+  }, [selectedTourSpace?.capacity, tourGuests]);
+  useEffect(() => {
+    const capacity = selectedRequestSpace?.capacity;
+    if (capacity === null || capacity === undefined) return;
+    const guests = Number.parseInt(spaceGuests, 10);
+    if (!Number.isInteger(guests) || guests < 1) {
+      setSpaceGuests("1");
+    } else if (guests > capacity) {
+      setSpaceGuests(String(capacity));
+    }
+  }, [selectedRequestSpace?.capacity, spaceGuests]);
 
   const submitRequest = async (details: {
     name: string;
@@ -1131,7 +1154,15 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                 ) : null}
                 <div>
                   <label className="mb-1.5 block text-xs font-medium">Visitors</label>
-                  <Input type="number" min="1" max="1000" value={tourGuests} onChange={(e) => setTourGuests(e.target.value)} className="bg-muted/30" />
+                  {selectedTourSpace?.capacity != null ? (
+                    <select value={tourGuests} onChange={(e) => setTourGuests(e.target.value)} className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm">
+                      {guestCountOptions(selectedTourSpace.capacity).map((count) => (
+                        <option key={count} value={count}>{count} {count === 1 ? "visitor" : "visitors"}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input type="number" min="1" max="1000" value={tourGuests} onChange={(e) => setTourGuests(e.target.value)} className="bg-muted/30" />
+                  )}
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-medium">Preferred date</label>
@@ -1209,7 +1240,15 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-medium">People / seats needed</label>
-                  <Input type="number" min="1" max="1000" value={spaceGuests} onChange={(e) => setSpaceGuests(e.target.value)} className="bg-muted/30" />
+                  {selectedRequestSpace?.capacity != null ? (
+                    <select value={spaceGuests} onChange={(e) => setSpaceGuests(e.target.value)} className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm">
+                      {guestCountOptions(selectedRequestSpace.capacity).map((count) => (
+                        <option key={count} value={count}>{count} {count === 1 ? "person" : "people"}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input type="number" min="1" max="1000" value={spaceGuests} onChange={(e) => setSpaceGuests(e.target.value)} className="bg-muted/30" />
+                  )}
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-medium">Start time</label>
