@@ -40,16 +40,32 @@ function emailContent(row: OutboxRow) {
   const branch = String(data.branch_name ?? "Office & Co");
   const space = String(data.space_name ?? "Requested space");
   const date = String(data.booking_date ?? "To be confirmed");
-  const time = `${String(data.starts_at ?? "")}–${String(data.ends_at ?? "")}`;
+  const startTime = String(data.starts_at ?? "");
+  const endTime = String(data.ends_at ?? "");
+  const endDate = String(data.ends_at_date ?? date);
+  const dateAndTime = endDate === date
+    ? `${date} ${startTime}–${endTime}`
+    : `${date} ${startTime}–${endDate} ${endTime}`;
   const guests = String(data.guests ?? "");
   const isUnionStationRequest = Boolean(data.event_type);
   const detailRows = [
     ["Request", reference],
     ["Branch", branch],
     ["Space", space],
-    ["Date and time", `${date} ${time}`],
+    ["Date and time", dateAndTime],
     ["Guests", guests],
   ];
+  if (row.event === "request_received" && data.request_type) {
+    detailRows.push(["Request type", data.request_type === "tour" ? "Guided tour" : "Space request"]);
+    detailRows.push([
+      "Seats / desks",
+      data.capacity == null ? "Not recorded" : `${Number(data.capacity)} people`,
+    ]);
+    detailRows.push([
+      "Floor area",
+      data.area_sqm == null ? "Not recorded" : `${Number(data.area_sqm)} m²`,
+    ]);
+  }
   let subject = "";
   let heading = "";
   let intro = "";

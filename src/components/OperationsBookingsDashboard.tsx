@@ -23,7 +23,9 @@ import { toast } from "sonner";
 type RelatedBranch = { name: string } | { name: string }[] | null;
 type RoomRelation = { name: string; kind: string } | { name: string; kind: string }[] | null;
 type FacilitySpaceRelation =
-  { name: string; category: string } | { name: string; category: string }[] | null;
+  { name: string; category: string; capacity: number | null; area_sqm: number | null } |
+  { name: string; category: string; capacity: number | null; area_sqm: number | null }[] |
+  null;
 
 type BookingRow = {
   id: string;
@@ -33,6 +35,7 @@ type BookingRow = {
   ends_at: string;
   status: string;
   space_name: string | null;
+  facility_space_id: string | null;
   request_reference: string | null;
   request_status: string | null;
   invoice_reference: string | null;
@@ -40,6 +43,7 @@ type BookingRow = {
   guests: number | null;
   branches: RelatedBranch;
   rooms: RoomRelation;
+  facility_spaces: FacilitySpaceRelation;
   source: "room";
 };
 
@@ -87,6 +91,8 @@ type OperationBooking = {
   guests: number | null;
   facility_space_id: string | null;
   facility_space_category: string | null;
+  facility_space_capacity: number | null;
+  facility_space_area_sqm: number | null;
   included_hours_applied: number;
   overage_amount_zar: number;
   event_quote_amount_zar: number | null;
@@ -97,6 +103,8 @@ const relationName = (relation: RelatedBranch | RoomRelation) =>
   Array.isArray(relation) ? relation[0]?.name : relation?.name;
 const relationKind = (relation: RoomRelation) =>
   Array.isArray(relation) ? relation[0]?.kind : relation?.kind;
+const relationSpace = (relation: FacilitySpaceRelation) =>
+  Array.isArray(relation) ? relation[0] : relation;
 
 const formatZAR = (amount: number) =>
   new Intl.NumberFormat("en-ZA", {
@@ -144,14 +152,14 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
     let roomQuery = supabase
       .from("bookings")
       .select(
-        "id,branch_id,room_id,starts_at,ends_at,status,space_name,request_reference,request_status,invoice_reference,quote_amount_zar,guests,branches(name),rooms(name,kind)",
+        "id,branch_id,room_id,facility_space_id,starts_at,ends_at,status,space_name,request_reference,request_status,invoice_reference,quote_amount_zar,guests,branches(name),rooms(name,kind),facility_spaces(name,category,capacity,area_sqm)",
       )
       .order("starts_at", { ascending: false })
       .limit(500);
     let resourceQuery = supabase
       .from("branch_resource_bookings")
       .select(
-        "id,branch_id,starts_at,ends_at,status,office_id,desk_id,parking_space_id,equipment_id,facility_space_id,quantity,included_hours_applied,overage_amount_zar,event_quote_amount_zar,branches(name),facility_spaces(name,category)",
+        "id,branch_id,starts_at,ends_at,status,office_id,desk_id,parking_space_id,equipment_id,facility_space_id,quantity,included_hours_applied,overage_amount_zar,event_quote_amount_zar,branches(name),facility_spaces(name,category,capacity,area_sqm)",
       )
       .order("starts_at", { ascending: false })
       .limit(500);
@@ -207,6 +215,8 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
       (booking): OperationBooking => {
         const venueRequest = unionStationRequestsByBooking.get(booking.id);
         const roomKind = relationKind(booking.rooms);
+        const facilitySpace = relationSpace(booking.facility_spaces);
+        const isTourRequest = booking.space_name?.startsWith("Tour · ") ?? false;
         const venueQuoteAvailable = venueRequest
           ? ["quoted", "confirmed", "invoiced", "completed"].includes(venueRequest.status)
           : false;
@@ -216,6 +226,10 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
           branch_name: relationName(booking.branches) ?? "Branch not assigned",
           booking_type: venueRequest
             ? "Union Station event"
+            : booking.facility_space_id
+              ? isTourRequest
+                ? "Facility tour"
+                : "Facility space request"
             : booking.room_id
               ? (roomKind ?? "Room booking")
               : booking.request_status
@@ -224,7 +238,10 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
           starts_at: booking.starts_at,
           ends_at: booking.ends_at,
           status: venueRequest?.status ?? booking.request_status ?? booking.status,
-          space_name: booking.space_name ?? relationName(booking.rooms) ?? "Room booking",
+          space_name: facilitySpace?.name ??
+            booking.space_name?.replace(/^Tour · /, "") ??
+            relationName(booking.rooms) ??
+            "Room booking",
           request_reference: venueRequest?.reference ?? booking.request_reference,
           request_status: venueRequest?.status ?? booking.request_status,
           invoice_reference: booking.invoice_reference,
@@ -234,8 +251,10 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
               : null
             : booking.quote_amount_zar,
           guests: booking.guests,
-          facility_space_id: null,
-          facility_space_category: null,
+          facility_space_id: booking.facility_space_id,
+          facility_space_category: facilitySpace?.category ?? null,
+          facility_space_capacity: facilitySpace?.capacity ?? null,
+          facility_space_area_sqm: facilitySpace?.area_sqm ?? null,
           included_hours_applied: 0,
           overage_amount_zar: 0,
           event_quote_amount_zar: null,
@@ -245,9 +264,8 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
     );
     const resourceBookings = ((resourceResult.data ?? []) as Omit<ResourceBooking, "source">[]).map(
       (booking): OperationBooking => {
-        const facilitySpaceCategory = Array.isArray(booking.facility_spaces)
-          ? (booking.facility_spaces[0]?.category ?? null)
-          : (booking.facility_spaces?.category ?? null);
+        const facilitySpace = relationSpace(booking.facility_spaces);
+        const facilitySpaceCategory = facilitySpace?.category ?? null;
         return {
           id: booking.id,
           branch_id: booking.branch_id,
@@ -267,7 +285,7 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
           ends_at: booking.ends_at,
           status: booking.status,
           space_name:
-            relationName(booking.facility_spaces) ??
+            facilitySpace?.name ??
             (booking.office_id
               ? "Office resource"
               : booking.desk_id
@@ -282,6 +300,8 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
           guests: booking.facility_space_id ? booking.quantity : null,
           facility_space_id: booking.facility_space_id,
           facility_space_category: facilitySpaceCategory,
+          facility_space_capacity: facilitySpace?.capacity ?? null,
+          facility_space_area_sqm: facilitySpace?.area_sqm ?? null,
           included_hours_applied: booking.included_hours_applied,
           overage_amount_zar: booking.overage_amount_zar,
           event_quote_amount_zar: booking.event_quote_amount_zar,
@@ -682,7 +702,20 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
                     {role.id === "group-ceo" ? (
                       <td className="px-4 py-3">{booking.branch_name}</td>
                     ) : null}
-                    <td className="px-4 py-3 font-medium">{booking.space_name}</td>
+                    <td className="px-4 py-3 font-medium">
+                      {booking.space_name}
+                      {booking.facility_space_id ? (
+                        <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                          {booking.facility_space_capacity === null
+                            ? "Capacity not recorded"
+                            : `${booking.facility_space_capacity} people`}
+                          {" · "}
+                          {booking.facility_space_area_sqm === null
+                            ? "Size not recorded"
+                            : `${booking.facility_space_area_sqm} m²`}
+                        </span>
+                      ) : null}
+                    </td>
                     <td className="px-4 py-3">
                       <Badge variant="outline">{booking.booking_type}</Badge>
                     </td>

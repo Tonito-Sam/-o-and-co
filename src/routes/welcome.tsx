@@ -1,6 +1,6 @@
 // src/routes/welcome.tsx
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -79,6 +79,19 @@ type OneOffBookingResult = {
   reference: string;
   branch_id: string;
   email_token: string;
+};
+
+type PublicBookingSpace = {
+  id: string;
+  branch_id: string;
+  branch_name: string;
+  space_name: string;
+  category: string;
+  status: string;
+  capacity: number | null;
+  area_sqm: number | null;
+  can_tour: boolean;
+  can_request: boolean;
 };
 
 type BookingTab = "tour" | "space";
@@ -762,12 +775,17 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
   sectionClassName?: string;
 }) {
   const live = branches.filter((b) => b.status === "live");
+  const [publicSpaces, setPublicSpaces] = useState<PublicBookingSpace[]>([]);
+  const [spacesLoading, setSpacesLoading] = useState(false);
+  const [spacesError, setSpacesError] = useState("");
 
   /* ---- Tour request form ---- */
   const [tourName, setTourName] = useState("");
   const [tourEmail, setTourEmail] = useState("");
   const [tourPhone, setTourPhone] = useState("");
   const [tourBranch, setTourBranch] = useState(initialBranch);
+  const [tourSpaceId, setTourSpaceId] = useState("");
+  const [tourGuests, setTourGuests] = useState("1");
   const [tourDate, setTourDate] = useState(tomorrowDate);
   const [tourTime, setTourTime] = useState("10:00");
   const [tourNotes, setTourNotes] = useState("");
@@ -778,7 +796,7 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
   const [spacePhone, setSpacePhone] = useState("");
   const [spaceCompany, setSpaceCompany] = useState("");
   const [spaceBranch, setSpaceBranch] = useState(initialBranch);
-  const [spacePurpose, setSpacePurpose] = useState("Meeting room booking");
+  const [spaceId, setSpaceId] = useState("");
   const [spaceGuests, setSpaceGuests] = useState("8");
   const [spaceDate, setSpaceDate] = useState(tomorrowDate);
   const [spaceStart, setSpaceStart] = useState("09:00");
@@ -799,13 +817,91 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
     setActiveTab(initialTab);
   }, [open, initialBranch, initialTab]);
 
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const loadPublicSpaces = async () => {
+      const supabase = getSupabaseClient();
+      if (!supabase) {
+        setSpacesError("Workspace data is not configured.");
+        setPublicSpaces([]);
+        return;
+      }
+      setSpacesLoading(true);
+      setSpacesError("");
+      const { data, error } = await supabase.rpc("get_public_booking_spaces");
+      if (cancelled) return;
+      setSpacesLoading(false);
+      if (error) {
+        setSpacesError(`Could not load available spaces: ${error.message}`);
+        setPublicSpaces([]);
+        return;
+      }
+      const rows = (data ?? []) as Array<
+        Omit<PublicBookingSpace, "capacity" | "area_sqm"> & {
+          capacity: number | string | null;
+          area_sqm: number | string | null;
+        }
+      >;
+      setPublicSpaces(rows.map((space) => ({
+        ...space,
+        capacity: space.capacity === null ? null : Number(space.capacity),
+        area_sqm: space.area_sqm === null ? null : Number(space.area_sqm),
+      })));
+    };
+    void loadPublicSpaces();
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const tourSpaces = useMemo(
+    () => publicSpaces.filter((space) => space.can_tour && space.branch_name === tourBranch),
+    [publicSpaces, tourBranch],
+  );
+  const requestSpaces = useMemo(
+    () => publicSpaces.filter((space) => space.can_request && space.branch_name === spaceBranch),
+    [publicSpaces, spaceBranch],
+  );
+  const tourBranches = useMemo(
+    () => Array.from(new Set(publicSpaces.filter((space) => space.can_tour).map((space) => space.branch_name))),
+    [publicSpaces],
+  );
+  const requestBranches = useMemo(
+    () => Array.from(new Set(publicSpaces.filter((space) => space.can_request).map((space) => space.branch_name))),
+    [publicSpaces],
+  );
+  const selectedTourSpace = tourSpaces.find((space) => space.id === tourSpaceId);
+  const selectedRequestSpace = requestSpaces.find((space) => space.id === spaceId);
+
+  useEffect(() => {
+    if (tourBranches.length > 0 && !tourBranches.includes(tourBranch)) {
+      setTourBranch(tourBranches[0]);
+    }
+  }, [tourBranch, tourBranches]);
+  useEffect(() => {
+    if (requestBranches.length > 0 && !requestBranches.includes(spaceBranch)) {
+      setSpaceBranch(requestBranches[0]);
+    }
+  }, [requestBranches, spaceBranch]);
+  useEffect(() => {
+    if (!tourSpaces.some((space) => space.id === tourSpaceId)) {
+      setTourSpaceId(tourSpaces[0]?.id ?? "");
+    }
+  }, [tourSpaceId, tourSpaces]);
+  useEffect(() => {
+    if (!requestSpaces.some((space) => space.id === spaceId)) {
+      setSpaceId(requestSpaces[0]?.id ?? "");
+    }
+  }, [requestSpaces, spaceId]);
+
   const submitRequest = async (details: {
     name: string;
     email: string;
     phone: string;
     company: string;
-    branch: string;
-    purpose: string;
+    spaceId: string;
+    requestType: "tour" | "space";
     date: string;
     startTime: string;
     endTime: string;
@@ -836,13 +932,13 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
       toast.error("Your request could not be sent. Please try again later.");
       return false;
     }
-    const { data, error } = await supabase.rpc("create_public_one_off_booking", {
+    const { data, error } = await supabase.rpc("create_public_facility_request", {
+      p_space_id: details.spaceId,
+      p_request_type: details.requestType,
       p_contact_name: details.name.trim(),
       p_contact_email: details.email.trim(),
       p_contact_phone: details.phone.trim(),
       p_company_name: details.company.trim() || details.name.trim(),
-      p_branch_name: details.branch,
-      p_space_name: details.purpose.trim(),
       p_booking_date: details.date,
       p_starts_at: details.startTime,
       p_ends_at: details.endTime,
@@ -877,13 +973,17 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
       toast.error("Please complete your name, email and phone.");
       return;
     }
+    if (!selectedTourSpace) {
+      toast.error("Choose an available space to tour.");
+      return;
+    }
     const ok = await submitRequest({
       name: tourName,
       email: tourEmail,
       phone: tourPhone,
       company: "",
-      branch: tourBranch,
-      purpose: "In-person tour",
+      spaceId: selectedTourSpace.id,
+      requestType: "tour",
       date: tourDate,
       startTime: tourTime,
       endTime: (() => {
@@ -891,13 +991,14 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
         const end = new Date(2000, 0, 1, h, m + 60);
         return `${String(end.getHours()).padStart(2, "0")}:${String(end.getMinutes()).padStart(2, "0")}`;
       })(),
-      guests: "1",
+      guests: tourGuests,
       notes: tourNotes,
     });
     if (ok) {
       setTourName("");
       setTourEmail("");
       setTourPhone("");
+      setTourGuests("1");
     }
   };
 
@@ -910,13 +1011,26 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
       toast.error("Booking end time must be after the start time.");
       return;
     }
+    if (!selectedRequestSpace) {
+      toast.error("Choose an available space to request.");
+      return;
+    }
+    const guests = Number.parseInt(spaceGuests, 10);
+    if (
+      selectedRequestSpace.capacity !== null &&
+      Number.isInteger(guests) &&
+      guests > selectedRequestSpace.capacity
+    ) {
+      toast.error(`This space can accommodate up to ${selectedRequestSpace.capacity} people.`);
+      return;
+    }
     const ok = await submitRequest({
       name: spaceName,
       email: spaceEmail,
       phone: spacePhone,
       company: spaceCompany,
-      branch: spaceBranch,
-      purpose: spacePurpose,
+      spaceId: selectedRequestSpace.id,
+      requestType: "space",
       date: spaceDate,
       startTime: spaceStart,
       endTime: spaceEnd,
@@ -987,9 +1101,37 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-medium">Branch</label>
-                  <select value={tourBranch} onChange={(e) => setTourBranch(e.target.value)} className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm">
-                    {live.map((b) => <option key={b.id} value={b.name}>{b.name} — {b.city}</option>)}
+                  <select value={tourBranch} onChange={(e) => { setTourBranch(e.target.value); setTourSpaceId(""); }} disabled={spacesLoading || tourBranches.length === 0} className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm">
+                    {tourBranches.map((name) => {
+                      const branch = live.find((item) => item.name === name);
+                      return <option key={name} value={name}>{name}{branch?.city ? ` — ${branch.city}` : ""}</option>;
+                    })}
                   </select>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium">Space to tour</label>
+                  <select value={tourSpaceId} onChange={(e) => setTourSpaceId(e.target.value)} disabled={spacesLoading || tourSpaces.length === 0} className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm">
+                    <option value="">{spacesLoading ? "Loading available spaces…" : "Select a space"}</option>
+                    {tourSpaces.map((space) => (
+                      <option key={space.id} value={space.id}>
+                        {space.space_name} · {space.capacity === null ? "Capacity not recorded" : `${space.capacity} people`} · {space.area_sqm === null ? "Size not recorded" : `${space.area_sqm} m²`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {selectedTourSpace ? (
+                  <p className="sm:col-span-2 -mt-2 text-xs text-muted-foreground">
+                    {selectedTourSpace.space_name} · {selectedTourSpace.capacity === null ? "Capacity not recorded" : `${selectedTourSpace.capacity} people`} · {selectedTourSpace.area_sqm === null ? "Size not recorded" : `${selectedTourSpace.area_sqm} m²`}
+                  </p>
+                ) : null}
+                {!spacesLoading && !spacesError && tourSpaces.length === 0 ? (
+                  <p className="sm:col-span-2 text-sm text-muted-foreground">
+                    No tourable spaces are listed for this branch yet. Please contact the branch team.
+                  </p>
+                ) : null}
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium">Visitors</label>
+                  <Input type="number" min="1" max="1000" value={tourGuests} onChange={(e) => setTourGuests(e.target.value)} className="bg-muted/30" />
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-medium">Preferred date</label>
@@ -1004,8 +1146,9 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                   <Textarea value={tourNotes} onChange={(e) => setTourNotes(e.target.value)} rows={3} className="bg-muted/30 resize-none" placeholder="Who's coming, what you'd like to see…" />
                 </div>
               </div>
+              {spacesError ? <p role="alert" className="mt-4 text-sm text-destructive">{spacesError}</p> : null}
               <div className="mt-6 flex justify-end">
-                <Button onClick={submitTour} className="gap-1.5 px-6 bg-brand hover:bg-brand/90 text-white">
+                <Button onClick={submitTour} disabled={spacesLoading || !selectedTourSpace} className="gap-1.5 px-6 bg-brand hover:bg-brand/90 text-white">
                   <CheckCircle2 className="size-4" /> Request tour
                 </Button>
               </div>
@@ -1032,16 +1175,40 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                 </div>
                 <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-xs font-medium">Branch</label>
-                  <select value={spaceBranch} onChange={(e) => setSpaceBranch(e.target.value)} className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm">
-                    {live.map((b) => <option key={b.id} value={b.name}>{b.name} — {b.city}</option>)}
+                  <select value={spaceBranch} onChange={(e) => { setSpaceBranch(e.target.value); setSpaceId(""); }} disabled={spacesLoading || requestBranches.length === 0} className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm">
+                    {requestBranches.map((name) => {
+                      const branch = live.find((item) => item.name === name);
+                      return <option key={name} value={name}>{name}{branch?.city ? ` — ${branch.city}` : ""}</option>;
+                    })}
                   </select>
                 </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1.5 block text-xs font-medium">Specific space</label>
+                  <select value={spaceId} onChange={(e) => setSpaceId(e.target.value)} disabled={spacesLoading || requestSpaces.length === 0} className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm">
+                    <option value="">{spacesLoading ? "Loading available spaces…" : "Select a space"}</option>
+                    {requestSpaces.map((space) => (
+                      <option key={space.id} value={space.id}>
+                        {space.space_name} · {space.capacity === null ? "Capacity not recorded" : `${space.capacity} people`} · {space.area_sqm === null ? "Size not recorded" : `${space.area_sqm} m²`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {selectedRequestSpace ? (
+                  <p className="sm:col-span-2 -mt-2 text-xs text-muted-foreground">
+                    {selectedRequestSpace.space_name} · {selectedRequestSpace.capacity === null ? "Capacity not recorded" : `${selectedRequestSpace.capacity} people`} · {selectedRequestSpace.area_sqm === null ? "Size not recorded" : `${selectedRequestSpace.area_sqm} m²`}
+                  </p>
+                ) : null}
+                {!spacesLoading && !spacesError && requestSpaces.length === 0 ? (
+                  <p className="sm:col-span-2 text-sm text-muted-foreground">
+                    No spaces are listed for requests at this branch yet. Please contact the branch team.
+                  </p>
+                ) : null}
                 <div>
                   <label className="mb-1.5 block text-xs font-medium">Date</label>
                   <Input type="date" value={spaceDate} onChange={(e) => setSpaceDate(e.target.value)} className="bg-muted/30" />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-xs font-medium">Guests</label>
+                  <label className="mb-1.5 block text-xs font-medium">People / seats needed</label>
                   <Input type="number" min="1" max="1000" value={spaceGuests} onChange={(e) => setSpaceGuests(e.target.value)} className="bg-muted/30" />
                 </div>
                 <div>
@@ -1053,16 +1220,13 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                   <Input type="time" value={spaceEnd} onChange={(e) => setSpaceEnd(e.target.value)} className="bg-muted/30" />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="mb-1.5 block text-xs font-medium">Space or purpose</label>
-                  <Input value={spacePurpose} onChange={(e) => setSpacePurpose(e.target.value)} placeholder="e.g. Boardroom meeting, Team workshop" className="bg-muted/30" />
-                </div>
-                <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-xs font-medium">Notes (optional)</label>
                   <Textarea value={spaceNotes} onChange={(e) => setSpaceNotes(e.target.value)} rows={3} className="bg-muted/30 resize-none" placeholder="Catering, AV, layout requirements…" />
                 </div>
               </div>
+              {spacesError ? <p role="alert" className="mt-4 text-sm text-destructive">{spacesError}</p> : null}
               <div className="mt-6 flex justify-end">
-                <Button onClick={submitSpace} className="gap-1.5 px-6 bg-brand hover:bg-brand/90 text-white">
+                <Button onClick={submitSpace} disabled={spacesLoading || !selectedRequestSpace} className="gap-1.5 px-6 bg-brand hover:bg-brand/90 text-white">
                   <CheckCircle2 className="size-4" /> Request this space
                 </Button>
               </div>

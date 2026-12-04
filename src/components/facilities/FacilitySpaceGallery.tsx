@@ -72,6 +72,8 @@ type FacilitySpace = {
   category: "office" | "meeting_room" | "communal" | "amenity";
   status: "occupied" | "vacant" | "shared" | "maintenance" | "needs_review";
   is_bookable: boolean;
+  capacity: number | null;
+  area_sqm: number | null;
   office_number: string | null;
   tenant_id: string | null;
   metadata: Record<string, unknown> | null;
@@ -131,6 +133,13 @@ function formatZar(amount: number | null) {
       }).format(amount);
 }
 
+function formatSpaceDimensions(space: Pick<FacilitySpace, "capacity" | "area_sqm">) {
+  return [
+    space.capacity === null ? "Capacity not recorded" : `${space.capacity} people`,
+    space.area_sqm === null ? "Size not recorded" : `${space.area_sqm} m²`,
+  ].join(" · ");
+}
+
 function relatedName(value: TenantRow["organizations"] | TenantRow["companies"]) {
   const record = Array.isArray(value) ? value[0] : value;
   return record?.name?.trim() ?? "";
@@ -180,6 +189,8 @@ export function FacilitySpaceGallery({
   const [draftLeaseStartDate, setDraftLeaseStartDate] = useState("");
   const [draftRentalEndDate, setDraftRentalEndDate] = useState("");
   const [draftBookable, setDraftBookable] = useState(false);
+  const [draftCapacity, setDraftCapacity] = useState("");
+  const [draftAreaSqm, setDraftAreaSqm] = useState("");
   const [activePhoto, setActivePhoto] = useState<{ spaceId: string; index: number } | null>(null);
   const [tenantInfoSpace, setTenantInfoSpace] = useState<FacilitySpace | null>(null);
   const [vacancyConfirmationOpen, setVacancyConfirmationOpen] = useState(false);
@@ -229,7 +240,7 @@ export function FacilitySpaceGallery({
       supabase
         .from("facility_spaces")
         .select(
-          "id,branch_id,code,name,category,status,is_bookable,office_number,tenant_id,metadata,facility_space_photos(id,object_path,source_filename,caption,sort_order),facility_space_tour_photos(id,source_photo_id,object_path,sort_order)",
+          "id,branch_id,code,name,category,status,is_bookable,capacity,area_sqm,office_number,tenant_id,metadata,facility_space_photos(id,object_path,source_filename,caption,sort_order),facility_space_tour_photos(id,source_photo_id,object_path,sort_order)",
         )
         .in("branch_id", branchIds)
         .order("name"),
@@ -419,6 +430,8 @@ export function FacilitySpaceGallery({
     setDraftName(space.name);
     setDraftStatus(space.status);
     setDraftBookable(space.is_bookable);
+    setDraftCapacity(space.capacity === null ? "" : String(space.capacity));
+    setDraftAreaSqm(space.area_sqm === null ? "" : String(space.area_sqm));
     setDraftTenantId(space.tenant_id ?? "");
     const tenant = tenantById.get(space.tenant_id ?? "");
     setDraftLeaseStartDate(tenant?.since ?? "");
@@ -430,6 +443,16 @@ export function FacilitySpaceGallery({
     const name = draftName.trim();
     if (!name) {
       toast.error("Space name cannot be empty.");
+      return;
+    }
+    const capacity = draftCapacity.trim() ? Number(draftCapacity) : null;
+    const areaSqm = draftAreaSqm.trim() ? Number(draftAreaSqm) : null;
+    if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 10000)) {
+      toast.error("Enter a whole-number capacity between 1 and 10,000.");
+      return;
+    }
+    if (areaSqm !== null && (!Number.isFinite(areaSqm) || areaSqm <= 0 || areaSqm > 100000)) {
+      toast.error("Enter a space size greater than 0 and no more than 100,000 m².");
       return;
     }
     if (
@@ -492,6 +515,8 @@ export function FacilitySpaceGallery({
             status: draftStatus,
             is_bookable: draftBookable && draftStatus === "shared",
             tenant_id: draftStatus === "occupied" ? draftTenantId || null : null,
+            capacity,
+            area_sqm: areaSqm,
           })
           .eq("id", editingSpace.id);
     const updateError = updateResult.error;
@@ -499,6 +524,18 @@ export function FacilitySpaceGallery({
     if (updateError) {
       toast.error(`Could not update space: ${updateError.message}`);
       return;
+    }
+    if (markingVacant) {
+      const { error: dimensionsError } = await supabase
+        .from("facility_spaces")
+        .update({ capacity, area_sqm: areaSqm })
+        .eq("id", editingSpace.id);
+      if (dimensionsError) {
+        setBusySpaceId(null);
+        toast.error(`Space was marked vacant, but dimensions were not saved: ${dimensionsError.message}`);
+        await loadSpaces();
+        return;
+      }
     }
     toast.success("Facility space updated.");
     setVacancyConfirmationOpen(false);
@@ -767,6 +804,24 @@ export function FacilitySpaceGallery({
                           ? ` · ${branchNames.get(space.branch_id) ?? "Branch"}`
                           : ""}
                       </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {formatSpaceDimensions(space)}
+                      </p>
+                      {typeof space.metadata?.capacity_source_conflict === "string" ? (
+                        <p className="text-xs text-amber-700 dark:text-amber-300">
+                          Verify seating capacity: {space.metadata.capacity_source_conflict}
+                        </p>
+                      ) : null}
+                      {typeof space.metadata?.measurement_source_conflict === "string" ? (
+                        <p className="text-xs text-amber-700 dark:text-amber-300">
+                          Verify office match: {space.metadata.measurement_source_conflict}
+                        </p>
+                      ) : null}
+                      {typeof space.metadata?.status_source_conflict === "string" ? (
+                        <p className="text-xs text-amber-700 dark:text-amber-300">
+                          Verify occupancy: {space.metadata.status_source_conflict}
+                        </p>
+                      ) : null}
                     </div>
                     <div className="flex flex-col items-end gap-1">
                       <Badge
@@ -926,6 +981,38 @@ export function FacilitySpaceGallery({
                   <option value="maintenance">Maintenance</option>
                   <option value="needs_review">Needs review</option>
                 </select>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label htmlFor="facility-space-capacity" className="text-sm font-medium">
+                    Seats / desks (people)
+                  </label>
+                  <Input
+                    id="facility-space-capacity"
+                    type="number"
+                    min="1"
+                    max="10000"
+                    step="1"
+                    value={draftCapacity}
+                    onChange={(event) => setDraftCapacity(event.target.value)}
+                    placeholder="Not recorded"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="facility-space-area" className="text-sm font-medium">
+                    Floor area (m²)
+                  </label>
+                  <Input
+                    id="facility-space-area"
+                    type="number"
+                    min="0.01"
+                    max="100000"
+                    step="0.01"
+                    value={draftAreaSqm}
+                    onChange={(event) => setDraftAreaSqm(event.target.value)}
+                    placeholder="Not recorded"
+                  />
+                </div>
               </div>
               {editingSpace.category !== "office" ? (
                 <label className="flex items-start gap-3 rounded-md border p-3 text-sm">
