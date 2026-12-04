@@ -37,6 +37,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getSupabaseClient } from "@/lib/supabase";
 import { useRole } from "@/lib/role-context";
+import { hasBranchManagerPrivileges } from "@/lib/mock";
 
 type Relation<T> = T | T[] | null;
 
@@ -208,7 +209,7 @@ export const Route = createFileRoute("/tenants")({
 
 function Tenants() {
   const { role } = useRole();
-  const isBranchManager = role.id === "branch-manager";
+  const isBranchManager = hasBranchManagerPrivileges(role.id);
   const assignedBranchIds = useMemo(() => role.branchIds ?? [], [role.branchIds]);
   const assignedBranchNames = useMemo(
     () => (role.branchNames?.length ? role.branchNames : role.branch ? [role.branch] : []),
@@ -240,8 +241,9 @@ function Tenants() {
   const [leaseSignedAt, setLeaseSignedAt] = useState(localDate);
 
   const canManage = [
-    "superadmin", "group-admin", "group-ceo", "crm-manager", "sales-manager", "rosebank-sales", "finance", "branch-manager",
+    "superadmin", "group-admin", "group-ceo", "crm-manager", "sales-manager", "rosebank-sales", "finance",
   ].includes(role.id);
+  const canManageTenants = canManage || isBranchManager;
 
   useEffect(() => {
     const supabase = getSupabaseClient();
@@ -410,7 +412,7 @@ function Tenants() {
         title="Tenants"
         description="Organizations with an active signed lease. Manage their workspace allocations, MRR, and onboarding status."
         actions={
-          canManage ? (
+          canManageTenants ? (
             <div className="flex flex-wrap items-center gap-3">
               <Button variant="outline" className="bg-white" onClick={() => { setBranchId(""); setTier(""); setSince(""); setLeaseSignedAt(""); setImportDialogOpen(true); }}>
                 <Plus className="mr-2 size-4 text-muted-foreground" /> Import Tenant

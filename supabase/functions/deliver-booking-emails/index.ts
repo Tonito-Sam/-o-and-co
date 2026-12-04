@@ -128,9 +128,14 @@ function emailContent(row: OutboxRow) {
       ["Quote notes", String(data.quote_notes ?? "None provided")],
     );
   } else if (row.event === "invoice_sent") {
-    subject = `Your booking invoice · ${String(data.invoice_reference ?? reference)}`;
-    heading = "Your space request has been priced";
-    intro = `Finance has issued invoice ${String(data.invoice_reference ?? "")}. The booking remains unconfirmed until payment and branch confirmation.`;
+    subject = internal
+      ? `Booking invoice issued · ${String(data.invoice_reference ?? reference)}`
+      : `Your booking invoice · ${String(data.invoice_reference ?? reference)}`;
+    heading = internal ? "Booking invoice issued" : "Your space request has been priced";
+    intro = internal
+      ? `Finance has issued invoice ${String(data.invoice_reference ?? "")} to ${String(data.company_name ?? "the customer")}.`
+      : `Finance has issued invoice ${String(data.invoice_reference ?? "")}. The booking remains unconfirmed until payment and branch confirmation.`;
+    if (internal && data.company_name) detailRows.push(["Customer", String(data.company_name)]);
     detailRows.push(["Amount", `R${Number(data.amount_zar ?? 0).toLocaleString("en-ZA")}`]);
     detailRows.push(["Payment due", String(data.due_at ?? "See invoice")]);
   } else if (row.event === "booking_confirmed") {
@@ -143,7 +148,7 @@ function emailContent(row: OutboxRow) {
     intro = `The ${branch} team could not confirm the requested space and time. Please contact us if you would like help finding another option.`;
   }
 
-  const rows = detailRows.map(([label, value]) => `<tr><td style="padding:6px 12px 6px 0;color:#667085">${escapeHtml(label)}</td><td style="padding:6px 0;font-weight:600">${escapeHtml(value)}</td></tr>`).join("");
+  const rows = detailRows.map(([label, value]) => `<tr><td style="padding:6px 12px 6px 0;color:#667085">${escapeHtml(label)}</td><td style="padding:6px 0;font-weight:600;white-space:pre-wrap">${escapeHtml(value)}</td></tr>`).join("");
   const followUp = isUnionStationRequest
     ? "The events team will review your request and contact you to confirm pricing and availability. This is not a confirmed booking."
     : "We will contact you by email or phone after checking the space and requested time. Please do not treat this as a reservation.";

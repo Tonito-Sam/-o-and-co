@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { COMMUNITY_MODULES, type RoleId } from "@/lib/mock";
+import { COMMUNITY_MODULES, hasBranchManagerPrivileges, type RoleId } from "@/lib/mock";
 import { useRole } from "@/lib/role-context";
 import { getSupabaseClient } from "@/lib/supabase";
 import { toast } from "sonner";
@@ -22,7 +22,7 @@ export const Route = createFileRoute("/settings/roles")({
 function RoleSettings() {
   const { role, getRoleAccess, setRoleAccess, showCommunity } = useRole();
   const isPlatformAdmin = ["superadmin", "group-admin", "group-ceo"].includes(role.id);
-  const canManageAssignments = isPlatformAdmin || role.id === "branch-manager";
+  const canManageAssignments = isPlatformAdmin || hasBranchManagerPrivileges(role.id);
   const canManageCommunity = isPlatformAdmin;
 
   if (!canManageAssignments && !canManageCommunity) {
@@ -133,6 +133,7 @@ const communityRoleLabels: Record<string, string> = {
   community_manager: "Community Manager",
   cafe_manager: "Café Manager",
   finance: "Finance",
+  procurement: "Procurement",
 };
 
 function CommunityRoleAccess({
@@ -342,6 +343,7 @@ const assignableRoles = [
   { value: "crm_manager", label: "CRM manager", scope: "global" },
   { value: "sales_manager", label: "Sales manager", scope: "global" },
   { value: "finance", label: "Finance", scope: "global" },
+  { value: "procurement", label: "Procurement", scope: "global" },
 ];
 
 function StaffRoleAssignments({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {

@@ -362,6 +362,8 @@ create table if not exists public.union_station_requests (
   submitted_by    uuid references public.profiles(id) on delete set null,
   approver_id     uuid references public.profiles(id) on delete set null,
   approved_at     timestamptz,
+  cancelled_at    timestamptz,
+  cancelled_by    uuid references auth.users(id) on delete set null,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now()
 );
@@ -537,6 +539,8 @@ create policy posts_author_insert on public.community_posts for insert to authen
 create policy posts_author_update on public.community_posts for update to authenticated
   using (author_id = auth.uid() and status = 'approved')
   with check (author_id = auth.uid() and status = 'approved');
+create policy posts_author_delete on public.community_posts for delete to authenticated
+  using (author_id = auth.uid() and status = 'approved');
 create policy posts_mod_full      on public.community_posts for all    to authenticated using (public.is_global_crm_staff(auth.uid())) with check (public.is_global_crm_staff(auth.uid()));
 grant delete on public.community_posts to authenticated;
 

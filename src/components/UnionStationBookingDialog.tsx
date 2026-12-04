@@ -16,6 +16,8 @@ import { tours } from "@/lib/tours";
 import { requestTourLandscape } from "@/lib/tour-orientation";
 import { getSupabaseClient } from "@/lib/supabase";
 import { useRole } from "@/lib/role-context";
+import { UnionStationMenuPicker } from "@/components/UnionStationMenuPicker";
+import { formatUnionStationMenuRequirements } from "@/lib/union-station-menu";
 
 type UnionStationBookingDialogProps = {
   open: boolean;
@@ -39,6 +41,7 @@ const emptyForm = {
   catering: "",
   cateringDetails: "",
   menuRequirements: [] as string[],
+  menuSelections: [] as string[],
   menuDetails: "",
   equipmentRequirements: [] as string[],
   equipmentDetails: "",
@@ -68,10 +71,11 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
     form.date >= new Date().toISOString().slice(0, 10) &&
     Boolean(form.start) &&
     Boolean(form.end) &&
-    form.end > form.start &&
+    form.end !== form.start &&
+    form.end <= "02:00" &&
     Number.isInteger(Number(form.attendees)) &&
     Number(form.attendees) > 0 &&
-    Number(form.attendees) <= 450 &&
+    Number(form.attendees) <= 300 &&
     form.catering.trim().length > 0;
   const requestIsComplete = contactIsComplete && eventPlanIsComplete;
 
@@ -117,6 +121,15 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
     });
   };
 
+  const toggleMenuSelection = (itemId: string) => {
+    setForm((current) => ({
+      ...current,
+      menuSelections: current.menuSelections.includes(itemId)
+        ? current.menuSelections.filter((selected) => selected !== itemId)
+        : [...current.menuSelections, itemId],
+    }));
+  };
+
   const continueToEventPlan = () => {
     if (!contactIsComplete) {
       toast.error("Complete the required company, event type, contact, email, and WhatsApp details.");
@@ -153,7 +166,11 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
           .join("\n") || null,
         p_estimate_zar: 0,
         p_alternate_phone: form.alternatePhone.trim() || null,
-        p_menu_requirements: [...form.menuRequirements, form.menuDetails.trim()].filter(Boolean).join(": "),
+        p_menu_requirements: formatUnionStationMenuRequirements(
+          form.menuSelections,
+          form.menuRequirements,
+          form.menuDetails,
+        ),
         p_equipment_requirements: [...form.equipmentRequirements, form.equipmentDetails.trim()].filter(Boolean).join(": "),
       });
       if (error) {
@@ -271,8 +288,8 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
                   <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <Field label="Event date" required><Input type="date" min={new Date().toISOString().slice(0, 10)} value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} required /></Field>
                     <Field label="Start time" required><Input type="time" value={form.start} onChange={(event) => setForm({ ...form, start: event.target.value })} required /></Field>
-                    <Field label="Finish time" required><Input type="time" value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })} required /></Field>
-                    <Field label="Expected guests" required><Input type="number" min={1} max={450} step={1} value={form.attendees} onChange={(event) => setForm({ ...form, attendees: event.target.value })} required /></Field>
+                    <Field label="Finish time (latest 2:00 AM)" required><Input type="time" max="02:00" value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })} required /></Field>
+                    <Field label="Expected guests (up to 300)" required><Input type="number" min={1} max={300} step={1} value={form.attendees} onChange={(event) => setForm({ ...form, attendees: event.target.value })} required /></Field>
                     <Field label="Room layout">
                       <div className="space-y-2">
                         <Select value={form.layout} onValueChange={(value) => setForm({ ...form, layout: value, layoutDetails: "" })}>
@@ -315,12 +332,12 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
                     </Field>
                   </div>
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <Field label="Menu requirements">
+                    <Field label="Dietary requirements">
                       <div className="space-y-2">
                         <Popover>
                           <PopoverTrigger asChild>
-                            <Button type="button" variant="outline" role="combobox" aria-label="Menu requirements" className="w-full justify-between gap-2 font-normal">
-                              <span className="truncate text-left">{form.menuRequirements.length ? form.menuRequirements.join(", ") : "Optional — select menu requirements"}</span>
+                            <Button type="button" variant="outline" role="combobox" aria-label="Dietary requirements" className="w-full justify-between gap-2 font-normal">
+                              <span className="truncate text-left">{form.menuRequirements.length ? form.menuRequirements.join(", ") : "Optional — select dietary requirements"}</span>
                               <ChevronDown className="size-4 shrink-0 opacity-50" />
                             </Button>
                           </PopoverTrigger>
@@ -367,6 +384,13 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
                     </Field>
                     <Field label="AV and production"><Input value={form.avRequirements} onChange={(event) => setForm({ ...form, avRequirements: event.target.value })} placeholder="Optional" /></Field>
                     <Field label="Additional notes"><Textarea rows={2} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="Anything else the events team should know?" /></Field>
+                  </div>
+                  <div className="mt-3">
+                    <UnionStationMenuPicker
+                      selectedItemIds={form.menuSelections}
+                      onToggle={toggleMenuSelection}
+                      idPrefix="public-union-station-menu"
+                    />
                   </div>
                 </section>}
               </form>}

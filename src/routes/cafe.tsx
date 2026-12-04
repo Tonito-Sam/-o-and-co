@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { PageHeader, StatCard } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,39 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { dispatchInvoiceEmail } from "@/lib/invoice-email";
 import { resumePaystackModal } from "@/lib/paystack-modal";
 
+const CAFE_PRODUCT_MEDIA_BUCKET = "cafe-product-media";
+const CAFE_PRODUCT_MEDIA_MAX_SIZE = 50 * 1024 * 1024;
+const CAFE_PRODUCT_MEDIA_EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov",
+};
+
+function isVideoMedia(url: string) {
+  return /\.(mp4|webm|mov|m4v)(?:$|[?#])/i.test(url);
+}
+
+function CafeProductMedia({
+  src,
+  alt,
+  className,
+  video = isVideoMedia(src),
+}: {
+  src: string;
+  alt: string;
+  className: string;
+  video?: boolean;
+}) {
+  return video ? (
+    <video src={src} aria-label={alt} className={className} controls playsInline preload="metadata" />
+  ) : (
+    <img src={src} alt={alt} className={className} />
+  );
+}
+
 async function getEdgeFunctionErrorMessage(error: { message: string; context: unknown }) {
   if (error.context instanceof Response) {
     const body = await error.context.clone().json().catch(() => null) as {
@@ -45,7 +78,7 @@ function CafeProductImage({ product, className }: { product: CafeProduct; classN
       </div>
     );
   }
-  return <img src={product.image} alt={product.name} className={className} />;
+  return <CafeProductMedia src={product.image} alt={product.name} className={className} />;
 }
 
 export const Route = createFileRoute("/cafe")({
@@ -97,7 +130,8 @@ function Cafe() {
   const defaultTab = isAdmin ? "admin" : "shop";
   const initialTab = view === "kitchen" && isAdmin ? "kitchen" : defaultTab;
   const [tab, setTab] = useState(initialTab);
-  const [cartCount, setCartCount] = useState(0);
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const cartCount = Object.values(cart).reduce((total, quantity) => total + quantity, 0);
   const [workBranch, setWorkBranch] = useState("");
   const [branchOptions, setBranchOptions] = useState<Array<{ id: string; name: string }>>([]);
   const liveBranches = branchOptions.map(({ name }) => name);
@@ -108,11 +142,16 @@ function Cafe() {
     : isCafeManager || isBranchManager
       ? assignedBranch || workBranch
       : assignedBranch || workBranch || liveBranches[0] || "";
+  const [shopBranch, setShopBranch] = useState(branch);
   const canPickCafeBranch = (role.branchIds?.length ?? 0) > 1;
   const [products, setProducts] = useState<CafeProduct[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
   const [productsError, setProductsError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    setShopBranch(branch);
+  }, [branch]);
 
   useEffect(() => {
     if (!paymentReference) return;
@@ -233,7 +272,7 @@ function Cafe() {
           {isAdmin && <TabsTrigger value="kitchen" className="gap-1.5"><Coffee className="size-3.5" />Kitchen board</TabsTrigger>}
           {canManagePantry && <TabsTrigger value="pantry" className="gap-1.5"><Package className="size-3.5" />Pantry &amp; inventory</TabsTrigger>}
           <TabsTrigger value="shop" className="gap-1.5"><Store className="size-3.5" />Shop</TabsTrigger>
-          <TabsTrigger value="orders" className="gap-1.5"><History className="size-3.5" />My orders</TabsTrigger>
+          <TabsTrigger value="orders" className="gap-1.5"><History className="size-3.5" />Order history</TabsTrigger>
           <TabsTrigger value="cart" className="gap-1.5">
             <ShoppingBag className="size-3.5" />
             Cart
@@ -246,16 +285,34 @@ function Cafe() {
         {isAdmin && <TabsContent value="admin"><AdminPanel defaultBranch={branch} liveBranches={liveBranches} canPickBranch={canPickCafeBranch} products={products} loading={productsLoading} onReload={() => setReloadKey((key) => key + 1)} /></TabsContent>}
         {isAdmin && <TabsContent value="kitchen"><KitchenBoard defaultBranch={branch} canPickBranch={canPickCafeBranch} /></TabsContent>}
         {canManagePantry && <TabsContent value="pantry"><PantryBoard defaultBranch={branch} canPickBranch={isBranchManager} canReviewRequests={canReviewRestockRequests} /></TabsContent>}
-        <TabsContent value={tab === "cart" ? "cart" : "shop"} forceMount>
+        <TabsContent value="shop">
           <Shop
-            view={tab === "cart" ? "cart" : "shop"}
-            defaultBranch={branch}
+            view="shop"
+            branch={shopBranch}
+            onBranchChange={setShopBranch}
             liveBranches={liveBranches}
             canPickBranch={isAdmin && canPickCafeBranch}
             paystackEnabled={paystackEnabled}
             products={products}
             loading={productsLoading}
-            onCartCountChange={setCartCount}
+            cart={cart}
+            onCartChange={setCart}
+            onBrowseMenu={() => setTab("shop")}
+            onPaymentConfirmed={() => setTab("orders")}
+          />
+        </TabsContent>
+        <TabsContent value="cart">
+          <Shop
+            view="cart"
+            branch={shopBranch}
+            onBranchChange={setShopBranch}
+            liveBranches={liveBranches}
+            canPickBranch={isAdmin && canPickCafeBranch}
+            paystackEnabled={paystackEnabled}
+            products={products}
+            loading={productsLoading}
+            cart={cart}
+            onCartChange={setCart}
             onBrowseMenu={() => setTab("shop")}
             onPaymentConfirmed={() => setTab("orders")}
           />
@@ -301,13 +358,14 @@ function AdminPanel({
     lowStock: branchProducts.filter(p => p.trackInventory && (p.stockQuantity ?? 0) <= (p.lowStockThreshold ?? 0)).length,
   };
 
-  const upsert = async (product: CafeProduct) => {
+  const upsert = async (product: CafeProduct, mediaFile: File | null) => {
     const supabase = getSupabaseClient();
     if (!supabase) {
       toast.error("Supabase is not configured.");
       return;
     }
 
+    let uploadedObjectPath: string | null = null;
     setSaving(true);
     try {
       const [{ data: branchRow, error: branchError }, { data: userData }] = await Promise.all([
@@ -316,6 +374,25 @@ function AdminPanel({
       ]);
       if (branchError || !branchRow) throw new Error(branchError?.message ?? "Branch not found.");
 
+      let imageUrl = product.image || null;
+      if (mediaFile) {
+        const extension = CAFE_PRODUCT_MEDIA_EXTENSIONS[mediaFile.type];
+        if (!extension) throw new Error("Choose a JPEG, PNG, or WebP image, or an MP4, WebM, or MOV video.");
+        if (mediaFile.size > CAFE_PRODUCT_MEDIA_MAX_SIZE) throw new Error("Product media must be 50 MB or smaller.");
+
+        const objectPath = `${branchRow.id}/${crypto.randomUUID()}.${extension}`;
+        const { error: uploadError } = await supabase.storage
+          .from(CAFE_PRODUCT_MEDIA_BUCKET)
+          .upload(objectPath, mediaFile, {
+            cacheControl: "3600",
+            contentType: mediaFile.type,
+            upsert: false,
+          });
+        if (uploadError) throw new Error(uploadError.message);
+        uploadedObjectPath = objectPath;
+        imageUrl = supabase.storage.from(CAFE_PRODUCT_MEDIA_BUCKET).getPublicUrl(objectPath).data.publicUrl;
+      }
+
       const isExisting = products.some((item) => item.id === product.id);
       const payload = {
         branch_id: branchRow.id,
@@ -323,7 +400,7 @@ function AdminPanel({
         category: product.category,
         description: product.description.trim(),
         price_zar: Math.round(product.price),
-        image_url: product.image || null,
+        image_url: imageUrl,
         vendor: product.vendor?.trim() || null,
         is_available: product.available,
         is_popular: Boolean(product.popular),
@@ -336,6 +413,7 @@ function AdminPanel({
         ? await supabase.from("cafe_products").update(payload).eq("id", product.id).eq("branch_id", branchRow.id).select("id").single()
         : await supabase.from("cafe_products").insert({ ...payload, created_by: userData.user?.id ?? null }).select("id").single();
       if (result.error) throw new Error(result.error.message);
+      uploadedObjectPath = null;
 
       const initialStock = isExisting ? 0 : Math.max(0, Math.floor(product.stockQuantity ?? 0));
       if (initialStock > 0) {
@@ -353,6 +431,12 @@ function AdminPanel({
       setEditing(null);
       setOpen(false);
     } catch (error) {
+      if (uploadedObjectPath) {
+        const { error: cleanupError } = await supabase.storage
+          .from(CAFE_PRODUCT_MEDIA_BUCKET)
+          .remove([uploadedObjectPath]);
+        if (cleanupError) console.error("Could not clean up uploaded café product media:", cleanupError);
+      }
       toast.error(error instanceof Error ? error.message : "Could not save café product.");
     } finally {
       setSaving(false);
@@ -424,7 +508,7 @@ function AdminPanel({
         </div>
         <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setEditing(null); }}>
           <DialogTrigger asChild><Button size="sm" className="gap-1.5" disabled={saving || !branch}><Plus className="size-4" />New product</Button></DialogTrigger>
-          <ProductDialog branch={branch} initial={editing} saving={saving} onSave={(product) => void upsert(product)} onClose={() => { setOpen(false); setEditing(null); }} />
+          <ProductDialog branch={branch} initial={editing} saving={saving} onSave={(product, mediaFile) => void upsert(product, mediaFile)} onClose={() => { setOpen(false); setEditing(null); }} />
         </Dialog>
       </div>
 
@@ -995,12 +1079,26 @@ function createEmptyCafeProduct(branch: string): CafeProduct {
   };
 }
 
-function ProductDialog({ branch, initial, saving, onSave, onClose }: { branch: string; initial: CafeProduct | null; saving: boolean; onSave: (p: CafeProduct) => void; onClose: () => void }) {
+function ProductDialog({ branch, initial, saving, onSave, onClose }: { branch: string; initial: CafeProduct | null; saving: boolean; onSave: (p: CafeProduct, mediaFile: File | null) => void; onClose: () => void }) {
   const [form, setForm] = useState<CafeProduct>(initial ?? createEmptyCafeProduct(branch));
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
+  const [mediaPreview, setMediaPreview] = useState(initial?.image);
 
   useEffect(() => {
     setForm(initial ?? createEmptyCafeProduct(branch));
+    setMediaFile(null);
+    setMediaPreview(initial?.image);
   }, [initial, branch]);
+
+  useEffect(() => {
+    if (!mediaFile) {
+      setMediaPreview(form.image);
+      return;
+    }
+    const previewUrl = URL.createObjectURL(mediaFile);
+    setMediaPreview(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [form.image, mediaFile]);
 
   return (
     <DialogContent>
@@ -1018,9 +1116,35 @@ function ProductDialog({ branch, initial, saving, onSave, onClose }: { branch: s
           <div className="space-y-1.5"><Label>Price (ZAR)</Label><Input type="number" value={form.price} onChange={e => setForm({ ...form, price: Number(e.target.value) })} /></div>
           <div className="space-y-1.5 col-span-2"><Label>Vendor / seller</Label><Input value={form.vendor ?? ""} onChange={e => setForm({ ...form, vendor: e.target.value })} placeholder="Office & Co Café" /></div>
           <div className="space-y-1.5 col-span-2">
-            <Label>Product image URL</Label>
-            <Input type="url" value={form.image ?? ""} onChange={(event) => setForm({ ...form, image: event.target.value })} placeholder="https://…" />
-            {form.image ? <img src={form.image} alt="Product preview" className="mt-2 h-24 w-full rounded-md object-cover border" /> : null}
+            <Label htmlFor="cafe-product-media">Product image or video</Label>
+            <Input
+              id="cafe-product-media"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+              onChange={(event) => {
+                const file = event.target.files?.[0] ?? null;
+                if (!file) return;
+                if (!CAFE_PRODUCT_MEDIA_EXTENSIONS[file.type]) {
+                  toast.error("Choose a JPEG, PNG, or WebP image, or an MP4, WebM, or MOV video.");
+                  event.target.value = "";
+                  return;
+                }
+                if (file.size > CAFE_PRODUCT_MEDIA_MAX_SIZE) {
+                  toast.error("Product media must be 50 MB or smaller.");
+                  event.target.value = "";
+                  return;
+                }
+                setMediaFile(file);
+              }}
+            />
+            {mediaPreview ? (
+              <CafeProductMedia
+                src={mediaPreview}
+                alt="Product media preview"
+                video={mediaFile?.type.startsWith("video/") ?? isVideoMedia(mediaPreview)}
+                className="mt-2 h-24 w-full rounded-md border object-cover"
+              />
+            ) : null}
           </div>
         </div>
         <div className="space-y-1.5"><Label>Description</Label><Textarea rows={2} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></div>
@@ -1039,7 +1163,7 @@ function ProductDialog({ branch, initial, saving, onSave, onClose }: { branch: s
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
-        <Button disabled={saving} onClick={() => { if (!form.name.trim()) { toast.error("Name is required"); return; } onSave({ ...form, branch }); }}>{saving ? "Saving…" : initial ? "Save" : "Add product"}</Button>
+        <Button disabled={saving} onClick={() => { if (!form.name.trim()) { toast.error("Name is required"); return; } onSave({ ...form, branch }, mediaFile); }}>{saving ? "Saving…" : initial ? "Save" : "Add product"}</Button>
       </DialogFooter>
     </DialogContent>
   );
@@ -1368,24 +1492,14 @@ type CafeCheckoutResult = {
   created_at: string;
 };
 
-function Shop({ view, defaultBranch, liveBranches, canPickBranch, paystackEnabled, products, loading, onCartCountChange, onBrowseMenu, onPaymentConfirmed }: { view: "shop" | "cart"; defaultBranch: string; liveBranches: string[]; canPickBranch: boolean; paystackEnabled: boolean; products: CafeProduct[]; loading: boolean; onCartCountChange: (count: number) => void; onBrowseMenu: () => void; onPaymentConfirmed: () => void }) {
-  const [branch, setBranch] = useState(defaultBranch);
+function Shop({ view, branch, onBranchChange, liveBranches, canPickBranch, paystackEnabled, products, loading, cart, onCartChange, onBrowseMenu, onPaymentConfirmed }: { view: "shop" | "cart"; branch: string; onBranchChange: (branch: string) => void; liveBranches: string[]; canPickBranch: boolean; paystackEnabled: boolean; products: CafeProduct[]; loading: boolean; cart: Record<string, number>; onCartChange: Dispatch<SetStateAction<Record<string, number>>>; onBrowseMenu: () => void; onPaymentConfirmed: () => void }) {
   const [cat, setCat] = useState<string>("All");
-  const [cart, setCart] = useState<Record<string, number>>({});
   const [paymentMode, setPaymentMode] = useState<"charge" | "cash_on_delivery" | "paystack">("charge");
   const [invoicePreview, setInvoicePreview] = useState<Invoice | null>(null);
   const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [paystackModalOpen, setPaystackModalOpen] = useState(false);
   const checkoutRequest = useRef<{ signature: string; id: string } | null>(null);
-
-  useEffect(() => {
-    setBranch(defaultBranch);
-  }, [defaultBranch]);
-
-  useEffect(() => {
-    onCartCountChange(Object.values(cart).reduce((total, quantity) => total + quantity, 0));
-  }, [cart, onCartCountChange]);
 
   const items = useMemo(() => products.filter(p => p.branch === branch && p.available && (!p.trackInventory || (p.stockQuantity ?? 0) > 0) && (cat === "All" || p.category === cat)), [products, branch, cat]);
   const cats = useMemo(() => {
@@ -1399,9 +1513,9 @@ function Shop({ view, defaultBranch, liveBranches, canPickBranch, paystackEnable
       toast.error("This item is no longer available in the requested quantity.");
       return;
     }
-    setCart(current => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
+    onCartChange(current => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
   };
-  const dec = (id: string) => setCart(c => { const n = (c[id] ?? 0) - 1; const next = { ...c }; if (n <= 0) delete next[id]; else next[id] = n; return next; });
+  const dec = (id: string) => onCartChange(c => { const n = (c[id] ?? 0) - 1; const next = { ...c }; if (n <= 0) delete next[id]; else next[id] = n; return next; });
 
   const cartItems = Object.entries(cart).map(([id, qty]) => {
     const p = products.find(x => x.id === id)!;
@@ -1476,7 +1590,7 @@ function Shop({ view, defaultBranch, liveBranches, canPickBranch, paystackEnable
             return;
           }
 
-          setCart({});
+          onCartChange({});
           checkoutRequest.current = null;
           toast.success("Payment confirmed. Your order is in the café queue.");
           onPaymentConfirmed();
@@ -1491,7 +1605,7 @@ function Shop({ view, defaultBranch, liveBranches, canPickBranch, paystackEnable
       }
 
       checkoutRequest.current = null;
-      setCart({});
+      onCartChange({});
       const accountInvoice: Invoice | null = order.invoice_id && order.invoice_reference
         ? {
             id: order.invoice_reference,
@@ -1520,12 +1634,12 @@ function Shop({ view, defaultBranch, liveBranches, canPickBranch, paystackEnable
   };
 
   return (
-    <div className={view === "cart" ? "mx-auto max-w-2xl" : "grid gap-4 xl:grid-cols-[1.2fr_360px]"}>
+    <div className={view === "cart" ? "mx-auto max-w-2xl" : "space-y-4"}>
       {view === "shop" && <div className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             {canPickBranch ? (
-              <Select value={branch} onValueChange={setBranch}>
+              <Select value={branch} onValueChange={onBranchChange}>
                 <SelectTrigger className="w-50"><SelectValue /></SelectTrigger>
                 <SelectContent>{liveBranches.map(b => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent>
               </Select>
@@ -1580,7 +1694,7 @@ function Shop({ view, defaultBranch, liveBranches, canPickBranch, paystackEnable
         </div>}
       </div>}
 
-      <aside className={`card-soft p-5 h-fit ${view === "cart" ? "" : "sticky top-20 hidden xl:block"}`}>
+      {view === "cart" && <aside className="card-soft p-5 h-fit">
         <div className="flex items-center justify-between mb-3">
           <h3 className="font-display font-semibold flex items-center gap-2"><ShoppingBag className="size-4 text-brand" />Your order</h3>
           <Badge variant="outline" className="text-[10px]">{cartItems.length} item{cartItems.length !== 1 ? "s" : ""}</Badge>
@@ -1674,7 +1788,7 @@ function Shop({ view, defaultBranch, liveBranches, canPickBranch, paystackEnable
           </>
         )}
         <div className="mt-4 text-[11px] text-muted-foreground">Ready for pickup at the {branch} Café counter — average prep time 4 min.</div>
-      </aside>
+      </aside>}
       <InvoicePreviewDialog invoice={viewingInvoice} onClose={() => setViewingInvoice(null)} />
     </div>
   );

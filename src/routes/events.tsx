@@ -25,6 +25,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { getSupabaseClient } from "@/lib/supabase";
 import { useRole } from "@/lib/role-context";
+import { hasBranchManagerPrivileges, type RoleId } from "@/lib/mock";
 import {
   Building2,
   CalendarDays,
@@ -445,7 +446,7 @@ function EventCheckInManager({
   assignedBranchIds,
   assignedBranchNames,
 }: {
-  roleId: string;
+  roleId: RoleId;
   assignedBranchIds: string[];
   assignedBranchNames: string[];
 }) {
@@ -734,7 +735,7 @@ function EventCheckInManager({
         <Badge variant="outline">
           {sessions.filter((session) => session.active).length} active codes
         </Badge>
-        {roleId === "branch-manager" && (
+        {hasBranchManagerPrivileges(roleId) && (
           <Dialog open={createEventOpen} onOpenChange={setCreateEventOpen}>
             <DialogTrigger asChild>
               <Button type="button" size="sm" className="gap-1.5">

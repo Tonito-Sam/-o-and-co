@@ -31,6 +31,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { RoleProvider, useRole } from "@/lib/role-context";
 import { getSupabaseClient } from "@/lib/supabase";
 import { WorkspaceAssistantWidget } from "@/routes/ai-assistant";
+import { hasAssignedRole } from "@/lib/mock";
 
 function NotFoundComponent() {
   return (
@@ -142,6 +143,7 @@ function isPublicRoute(pathname: string) {
     pathname.startsWith("/welcome/") ||
     pathname === "/privacy" ||
     pathname === "/terms" ||
+    pathname === "/delete-account" ||
     pathname.startsWith("/checkin") ||
     pathname.startsWith("/virtual-tour/") ||
     pathname === "/union-station" ||
@@ -296,7 +298,14 @@ function AuthenticatedWorkspace({
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const showFloatingAssistant =
     pathname === "/" &&
-    ["group-ceo", "branch-manager", "sales-manager", "crm-manager"].includes(role.id);
+    hasAssignedRole(
+      role,
+      "group-ceo",
+      "branch-manager",
+      "community-manager",
+      "sales-manager",
+      "crm-manager",
+    );
   const isOrganizationWorkspace =
     role.id === "organization-admin" || role.id === "organization-member";
 

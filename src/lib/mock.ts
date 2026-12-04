@@ -780,6 +780,7 @@ export type RoleId =
   | "cafe-manager"
   | "community-manager"
   | "finance"
+  | "procurement"
   | "lydia-admin"
   | "tenant-admin"
   | "external-vendor"
@@ -802,6 +803,7 @@ export const COMMUNITY_MODULES: { key: CommunityModuleKey; label: string; url: s
 
 export type RoleDef = {
   id: RoleId;
+  assignedRoleIds?: RoleId[];
   user: string;
   initials: string;
   title: string;
@@ -813,6 +815,14 @@ export type RoleDef = {
   branchNames?: string[];
   tenant?: string;
 };
+
+export const hasAssignedRole = (
+  role: Pick<RoleDef, "id" | "assignedRoleIds">,
+  ...roleIds: RoleId[]
+): boolean =>
+  roleIds.some(
+    (roleId) => role.id === roleId || role.assignedRoleIds?.includes(roleId),
+  );
 
 const all = (v: boolean): Record<CommunityModuleKey, boolean> => ({
   community: v,
@@ -841,6 +851,7 @@ export const ROLES: RoleDef[] = [
       "/billing",
       "/facilities",
       "/bookings",
+      "/reception",
       "/union-station",
       "/union-station-admin",
       "/support",
@@ -871,6 +882,7 @@ export const ROLES: RoleDef[] = [
       "/billing",
       "/facilities",
       "/bookings",
+      "/reception",
       "/union-station",
       "/union-station-admin",
       "/support",
@@ -904,6 +916,7 @@ export const ROLES: RoleDef[] = [
       "/billing",
       "/facilities",
       "/bookings",
+      "/reception",
       "/union-station-admin",
       "/support",
       "/community",
@@ -1019,6 +1032,7 @@ export const ROLES: RoleDef[] = [
       "/tenants",
       "/facilities",
       "/bookings",
+      "/reception",
       "/billing",
       "/union-station",
       "/union-station-admin",
@@ -1052,6 +1066,7 @@ export const ROLES: RoleDef[] = [
       "/tenants",
       "/facilities",
       "/bookings",
+      "/reception",
       "/support",
       "/community",
       "/content",
@@ -1067,18 +1082,28 @@ export const ROLES: RoleDef[] = [
     user: "Lerato Pillay",
     initials: "LP",
     title: "Community Manager · Rosebank",
-    scope: "Rosebank community",
+    scope: "Rosebank branch",
     branch: "Rosebank",
     nav: [
       "/",
+      "/crm",
+      "/tenants",
+      "/facilities",
+      "/bookings",
+      "/reception",
+      "/billing",
+      "/union-station",
+      "/union-station-admin",
+      "/support",
       "/community",
-      "/events",
       "/content",
+      "/events",
       "/cafe",
       "/marketplace",
-      "/bookings",
+      "/analytics",
       "/messaging",
       "/notifications",
+      "/settings/roles",
     ],
     communityModules: all(true),
   },
@@ -1122,6 +1147,26 @@ export const ROLES: RoleDef[] = [
       marketplace: true,
       cafe: true,
       content: true,
+    },
+  },
+  {
+    id: "procurement",
+    user: "Procurement",
+    initials: "PR",
+    title: "Procurement",
+    scope: "Group-wide procurement operations",
+    nav: [
+      "/",
+      "/procurement",
+      "/messaging",
+      "/notifications",
+    ],
+    communityModules: {
+      community: false,
+      events: false,
+      marketplace: false,
+      cafe: false,
+      content: false,
     },
   },
   {
@@ -1206,6 +1251,7 @@ export const ROLES: RoleDef[] = [
     nav: [
       "/",
       "/bookings",
+      "/reception",
       "/billing",
       "/community",
       "/cafe",
@@ -1231,7 +1277,7 @@ export const ROLES: RoleDef[] = [
     initials: "OM",
     title: "Organization Member",
     scope: "Organization workspace",
-    nav: ["/", "/community", "/cafe", "/marketplace", "/content", "/notifications", "/account"],
+    nav: ["/", "/reception", "/community", "/cafe", "/marketplace", "/content", "/notifications", "/account"],
     communityModules: {
       community: true,
       events: false,

@@ -15,7 +15,7 @@ import {
 import { PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { RoleDef } from "@/lib/mock";
+import { hasBranchManagerPrivileges, type RoleDef } from "@/lib/mock";
 import { loadLiveFinanceSnapshot, type LiveFinanceSnapshot } from "@/lib/finance-data";
 
 const formatZAR = (amount: number) =>
@@ -33,7 +33,21 @@ export function FinancialAnalyticsDashboard({ role }: { role: RoleDef }) {
   const loadOverview = useCallback(async () => {
     setLoading(true);
     try {
-      setSnapshot(await loadLiveFinanceSnapshot());
+      const liveSnapshot = await loadLiveFinanceSnapshot();
+      if (hasBranchManagerPrivileges(role.id)) {
+        const assignedBranchIds = new Set(role.branchIds ?? []);
+        const assignedBranchNames = new Set(
+          [role.branch, ...(role.branchNames ?? [])]
+            .filter((name): name is string => Boolean(name))
+            .map((name) => name.trim().toLowerCase()),
+        );
+        liveSnapshot.branches = liveSnapshot.branches.filter((branch) =>
+          assignedBranchIds.size
+            ? assignedBranchIds.has(branch.id)
+            : assignedBranchNames.has(branch.name.trim().toLowerCase()),
+        );
+      }
+      setSnapshot(liveSnapshot);
       setError("");
     } catch (cause) {
       setSnapshot(null);
@@ -41,7 +55,7 @@ export function FinancialAnalyticsDashboard({ role }: { role: RoleDef }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [role.branch, role.branchIds, role.branchNames, role.id]);
 
   useEffect(() => {
     void loadOverview();

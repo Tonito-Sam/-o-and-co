@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useRole } from "@/lib/role-context";
+import { hasBranchManagerPrivileges } from "@/lib/mock";
 import { getSupabaseClient } from "@/lib/supabase";
 
 export const Route = createFileRoute("/facilities")({
@@ -52,8 +53,9 @@ function Facilities() {
     "group-ceo",
     "finance",
     "branch-manager",
+    "community-manager",
   ].includes(role.id);
-  const isBranchManager = role.id === "branch-manager";
+  const isBranchManager = hasBranchManagerPrivileges(role.id);
   const isGlobalFacilitiesManager = [
     "superadmin",
     "group-admin",

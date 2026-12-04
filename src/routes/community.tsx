@@ -5,12 +5,22 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useRole } from "@/lib/role-context";
-import { AlertTriangle, Heart, MessageCircle, Sparkles, Image, Video, FileText, Paperclip, Reply, Send, Share2, ShieldAlert, Trash2 } from "lucide-react";
+import { AlertTriangle, Copy, Heart, MessageCircle, Sparkles, Image, Video, FileText, Paperclip, Pencil, Reply, Send, Share2, ShieldAlert, Trash2 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 export const Route = createFileRoute("/community")({
   head: () => ({ meta: [{ title: "Community — WorkspaceOS" }] }),
@@ -234,10 +244,21 @@ function Community() {
   const [reportDetails, setReportDetails] = useState("");
   const [reportSubmitting, setReportSubmitting] = useState(false);
   const [moderatingReportId, setModeratingReportId] = useState<string | null>(null);
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [savingEditPostId, setSavingEditPostId] = useState<string | null>(null);
+  const [postToDelete, setPostToDelete] = useState<FeedPost | null>(null);
+  const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (loading || typeof window === "undefined" || !window.location.hash.startsWith("#post-")) return;
+    const target = document.getElementById(window.location.hash.slice(1));
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [loading]);
 
   useEffect(() => {
     const supabase = getSupabaseClient();
@@ -501,6 +522,99 @@ function Community() {
     toast.success("Report submitted to the CRM team.");
   };
 
+  const startEditingPost = (post: FeedPost) => {
+    setEditingPostId(post.id);
+    setEditDraft(post.body);
+  };
+
+  const cancelEditingPost = () => {
+    setEditingPostId(null);
+    setEditDraft("");
+  };
+
+  const savePostEdit = async (post: FeedPost) => {
+    const body = editDraft.trim();
+    if (!body && post.attachments.length === 0) {
+      toast.error("Add text or an attachment before saving.");
+      return;
+    }
+    const supabase = getSupabaseClient();
+    if (!supabase || !currentUserId) {
+      toast.error("Sign in before editing your post.");
+      return;
+    }
+
+    setSavingEditPostId(post.id);
+    try {
+      const { data, error } = await supabase
+        .from("community_posts")
+        .update({ body })
+        .eq("id", post.id)
+        .eq("author_id", currentUserId)
+        .select("id,body")
+        .single();
+      if (error) throw new Error(error.message);
+      setPosts((previous) => previous.map((item) => item.id === post.id ? { ...item, body: data.body } : item));
+      cancelEditingPost();
+      toast.success("Post updated.");
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "Could not update your post.");
+    } finally {
+      setSavingEditPostId(null);
+    }
+  };
+
+  const deletePost = async () => {
+    if (!postToDelete || !currentUserId) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      toast.error("Feed post deletion is unavailable because Supabase is not configured.");
+      return;
+    }
+
+    setDeletingPostId(postToDelete.id);
+    try {
+      const attachmentPaths = postToDelete.attachments.flatMap((attachment) => attachment.path ? [attachment.path] : []);
+      if (attachmentPaths.length) {
+        const { error: storageError } = await supabase.storage
+          .from("community-post-attachments")
+          .remove(attachmentPaths);
+        if (storageError) throw new Error(storageError.message);
+      }
+
+      const { error } = await supabase
+        .from("community_posts")
+        .delete()
+        .eq("id", postToDelete.id)
+        .eq("author_id", currentUserId)
+        .select("id")
+        .single();
+      if (error) throw new Error(error.message);
+      setPosts((previous) => previous.filter((item) => item.id !== postToDelete.id));
+      setPostToDelete(null);
+      toast.success("Post deleted.");
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "Could not delete your post.");
+    } finally {
+      setDeletingPostId(null);
+    }
+  };
+
+  const copyPostUrl = async (postId: string) => {
+    if (typeof window === "undefined" || !navigator.clipboard) {
+      toast.error("Clipboard access is unavailable in this browser.");
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.hash = `post-${postId}`;
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      toast.success("Post link copied.");
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "Could not copy the post link.");
+    }
+  };
+
   const resolvePostReport = async (
     report: CommunityPostReport,
     action: "dismiss" | "remove" | "warn",
@@ -651,7 +765,9 @@ function Community() {
     if (!post) return;
 
     const shareText = `Check out this update from ${post.author}: ${post.body}`;
-    const shareUrl = typeof window !== "undefined" ? window.location.href : "https://officeandco.app";
+    const shareUrl = typeof window !== "undefined"
+      ? `${window.location.origin}${window.location.pathname}${window.location.search}#post-${postId}`
+      : "https://officeandco.app";
 
     if (typeof navigator !== "undefined" && "share" in navigator) {
       try {
@@ -738,7 +854,7 @@ function Community() {
               <p className="mt-1 text-sm text-muted-foreground">Be the first to share an update with the Office & Co community.</p>
             </div>
           ) : posts.map((p) => (
-            <article key={p.id} className="card-soft p-5">
+            <article key={p.id} id={`post-${p.id}`} className="card-soft scroll-mt-20 p-5">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2.5">
                   <div className="grid size-9 place-items-center rounded-full bg-brand-soft text-brand text-xs font-medium">
@@ -749,23 +865,59 @@ function Community() {
                     <div className="text-[11px] text-muted-foreground">{p.role} · {p.time} ago</div>
                   </div>
                 </div>
-                <Badge variant="outline" className="text-[10px]">{p.kind}</Badge>
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline" className="text-[10px]">{p.kind}</Badge>
+                  <Button type="button" size="icon" variant="ghost" className="size-8" aria-label="Copy post URL" title="Copy post URL" onClick={() => void copyPostUrl(p.id)}>
+                    <Copy className="size-4" />
+                  </Button>
+                  {currentUserId && p.authorId === currentUserId && (
+                    <>
+                      <Button type="button" size="icon" variant="ghost" className="size-8" aria-label="Edit post" title="Edit post" onClick={() => startEditingPost(p)} disabled={editingPostId === p.id || savingEditPostId !== null}>
+                        <Pencil className="size-4" />
+                      </Button>
+                      <Button type="button" size="icon" variant="ghost" className="size-8 text-destructive hover:text-destructive" aria-label="Delete post" title="Delete post" onClick={() => setPostToDelete(p)} disabled={deletingPostId !== null}>
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
-              <p className="text-sm leading-relaxed text-foreground/90">{p.body}</p>
+              {editingPostId === p.id ? (
+                <div className="space-y-2">
+                  <Textarea
+                    value={editDraft}
+                    onChange={(event) => setEditDraft(event.target.value)}
+                    aria-label="Edit post text"
+                    rows={4}
+                  />
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" size="sm" variant="outline" onClick={cancelEditingPost} disabled={savingEditPostId === p.id}>Cancel</Button>
+                    <Button type="button" size="sm" onClick={() => void savePostEdit(p)} disabled={savingEditPostId === p.id}>
+                      {savingEditPostId === p.id ? "Saving…" : "Save changes"}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <p className="break-words text-sm leading-relaxed text-foreground/90">{p.body}</p>
+              )}
               {p.attachments?.length ? (
                 <div className="mt-3 space-y-2">
                   {p.attachments.map((attachment) => (
-                    <div key={`${p.id}-${attachment.name}`} className="rounded-lg border bg-muted/20 p-3">
+                    <div key={`${p.id}-${attachment.path ?? attachment.name}`} className="min-w-0 overflow-hidden rounded-lg border bg-muted/20 p-3">
                       <div className="flex items-center gap-2 text-sm">
                         {attachment.kind === "image" ? <Image className="size-4 text-brand" /> : attachment.kind === "video" ? <Video className="size-4 text-brand" /> : <Paperclip className="size-4 text-brand" />}
-                        <span className="font-medium">{attachment.name}</span>
+                        <span className="min-w-0 break-all font-medium">{attachment.name}</span>
                       </div>
                       {attachment.preview && attachment.kind === "image" ? (
-                        <img src={attachment.preview} alt={attachment.name} className="mt-3 max-h-60 w-full rounded-md object-cover" />
+                        <div className="mt-3 flex justify-center overflow-hidden rounded-md bg-muted/30">
+                          <img src={attachment.preview} alt={attachment.name} className="h-auto max-h-[75vh] w-auto max-w-full object-contain" />
+                        </div>
                       ) : attachment.preview && attachment.kind === "video" ? (
-                        <video controls className="mt-3 max-h-60 w-full rounded-md object-cover">
+                        <div className="mt-3 flex justify-center overflow-hidden rounded-md bg-muted/30">
+                          <video controls playsInline preload="metadata" className="h-auto max-h-[75vh] w-auto max-w-full object-contain">
                           <source src={attachment.preview} />
-                        </video>
+                          </video>
+                        </div>
                       ) : null}
                     </div>
                   ))}
@@ -898,6 +1050,29 @@ function Community() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <AlertDialog open={Boolean(postToDelete)} onOpenChange={(open) => !open && deletingPostId === null && setPostToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this post?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently remove your post and its uploaded attachments from the feed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingPostId !== null}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={(event) => {
+                event.preventDefault();
+                void deletePost();
+              }}
+              disabled={deletingPostId !== null}
+            >
+              {deletingPostId !== null ? "Deleting…" : "Delete post"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

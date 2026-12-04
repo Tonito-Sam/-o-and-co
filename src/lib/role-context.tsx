@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useMemo,
+  type ReactNode,
+} from "react";
 import {
   ROLES,
   COMMUNITY_MODULES,
@@ -38,6 +46,7 @@ const GLOBAL_BRANCH_ROLES = new Set<RoleId>([
   "group-admin",
   "group-ceo",
   "finance",
+  "procurement",
   "crm-manager",
   "sales-manager",
 ]);
@@ -64,6 +73,7 @@ const sharedOrganizationRoutes = new Set(["/community", "/cafe", "/marketplace",
 
 export function RoleProvider({ children }: { children: ReactNode }) {
   const [roleId, setRoleId] = useState<RoleId>("member");
+  const [assignedRoleIds, setAssignedRoleIds] = useState<RoleId[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [userName, setUserName] = useState<string | null>(null);
@@ -114,6 +124,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       cafe_manager: "cafe-manager",
       community_manager: "community-manager",
       finance: "finance",
+      procurement: "procurement",
       tenant_admin: "tenant-admin",
       member: "member",
     };
@@ -139,12 +150,14 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       const mappedRoles = (roleResult.data ?? [])
         .map(({ role }) => roleMap[role])
         .filter((id): id is RoleId => Boolean(id));
+      const activeRoleIds = [...new Set(mappedRoles.filter((id) => id !== "member"))];
       const hasGlobalScope = mappedRoles.some((id) => GLOBAL_BRANCH_ROLES.has(id));
       const rolePriority: RoleId[] = [
         "superadmin",
         "group-admin",
         "group-ceo",
         "crm-manager",
+        "procurement",
         "sales-manager",
         "rosebank-sales",
         "cafe-manager",
@@ -200,6 +213,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
           ? platformRole
           : (organizationRole ?? platformRole ?? "member"),
       );
+      setAssignedRoleIds(activeRoleIds);
       setUserName(profileResult.data?.full_name?.trim() || email || "Workspace member");
 
       if (membership) {
@@ -246,6 +260,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       if (error || !data.user) {
         setIsAuthenticated(false);
         setRoleId("member");
+        setAssignedRoleIds([]);
         setUserName(null);
         setIsLoading(false);
         return;
@@ -256,6 +271,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       console.error("Authentication identity lookup failed:", error);
       setIsAuthenticated(false);
       setRoleId("member");
+      setAssignedRoleIds([]);
       setUserName(null);
       setIsLoading(false);
     });
@@ -280,6 +296,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       if (!session?.user) {
         loadedIdentityUserId = null;
         setRoleId("member");
+        setAssignedRoleIds([]);
         setUserName(null);
         setOrganizationName(null);
         setOrganizationBranch(null);
@@ -324,41 +341,75 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     .map((part) => part[0]?.toUpperCase())
     .join("");
   const isGlobalBranchRole = GLOBAL_BRANCH_ROLES.has(roleDefinition.id) || hasGlobalBranchAccess;
-  const role = {
-    ...roleDefinition,
-    user: userName ?? roleDefinition.user,
-    initials: initials || roleDefinition.initials,
-    ...(organizationName
-      ? {
-          tenant: organizationName,
-          scope: isGlobalBranchRole
-            ? roleDefinition.scope
-            : `${organizationName}${organizationBranch ? ` · ${organizationBranch}` : ""}`,
-        }
-      : {}),
-    ...(organizationBranch && !isGlobalBranchRole
-      ? {
-          branch: organizationBranch,
-          scope: `${organizationName}${organizationBranch ? ` · ${organizationBranch}` : ""}`,
-        }
-      : {}),
-    ...(assignedBranchIds.length
-      ? {
-          ...(!isGlobalBranchRole && assignedBranchName ? { branch: assignedBranchName } : {}),
-          branchIds: assignedBranchIds,
-          branchNames: assignedBranchNames,
-          ...(hasBranchManagerPrivileges(roleDefinition.id)
-            ? {
-                title: `${roleDefinition.id === "community-manager" ? "Community Manager" : "Branch Manager"} · ${assignedBranchNames.join(" + ")}`,
-                scope: `${assignedBranchNames.join(", ")} · Branch management`,
-              }
-            : {}),
-        }
-      : {}),
-    ...(roleDefinition.id === "cafe-manager" && assignedBranchName
-      ? { scope: `${assignedBranchName} Café` }
-      : {}),
-  };
+  const effectiveRoleIds = useMemo(
+    () => (assignedRoleIds.length ? assignedRoleIds : [roleId]),
+    [assignedRoleIds, roleId],
+  );
+  const effectiveRoleDefinitions = useMemo(
+    () =>
+      effectiveRoleIds
+        .map((id) => ROLES.find((candidate) => candidate.id === id))
+        .filter((candidate): candidate is RoleDef => Boolean(candidate)),
+    [effectiveRoleIds],
+  );
+  const role = useMemo(
+    () => ({
+      ...roleDefinition,
+      assignedRoleIds: effectiveRoleIds,
+      nav: [...new Set(effectiveRoleDefinitions.flatMap((assignedRole) => assignedRole.nav))],
+      ...(effectiveRoleDefinitions.length > 1
+        ? {
+            title: effectiveRoleDefinitions.map((assignedRole) => assignedRole.title).join(" + "),
+            scope: [...new Set(effectiveRoleDefinitions.map((assignedRole) => assignedRole.scope))].join(" · "),
+          }
+        : {}),
+      user: userName ?? roleDefinition.user,
+      initials: initials || roleDefinition.initials,
+      ...(organizationName
+        ? {
+            tenant: organizationName,
+            scope: isGlobalBranchRole
+              ? roleDefinition.scope
+              : `${organizationName}${organizationBranch ? ` · ${organizationBranch}` : ""}`,
+          }
+        : {}),
+      ...(organizationBranch && !isGlobalBranchRole
+        ? {
+            branch: organizationBranch,
+            scope: `${organizationName}${organizationBranch ? ` · ${organizationBranch}` : ""}`,
+          }
+        : {}),
+      ...(assignedBranchIds.length
+        ? {
+            ...(!isGlobalBranchRole && assignedBranchName ? { branch: assignedBranchName } : {}),
+            branchIds: assignedBranchIds,
+            branchNames: assignedBranchNames,
+            ...(hasBranchManagerPrivileges(roleDefinition.id)
+              ? {
+                  title: `${roleDefinition.id === "community-manager" ? "Community Manager" : "Branch Manager"} · ${assignedBranchNames.join(" + ")}`,
+                  scope: `${assignedBranchNames.join(", ")} · Branch management`,
+                }
+              : {}),
+          }
+        : {}),
+      ...(roleDefinition.id === "cafe-manager" && assignedBranchName
+        ? { scope: `${assignedBranchName} Café` }
+        : {}),
+    }),
+    [
+      roleDefinition,
+      effectiveRoleIds,
+      effectiveRoleDefinitions,
+      userName,
+      initials,
+      organizationName,
+      organizationBranch,
+      isGlobalBranchRole,
+      assignedBranchIds,
+      assignedBranchName,
+      assignedBranchNames,
+    ],
+  );
   const canSeeRevenue = [
     "superadmin",
     "group-admin",
@@ -391,7 +442,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
 
   const moduleAccess = COMMUNITY_MODULES.reduce(
     (acc, m) => {
-      acc[m.key] = getRoleAccess(role.id, m.key);
+      acc[m.key] = effectiveRoleIds.some((id) => getRoleAccess(id, m.key));
       return acc;
     },
     {} as Record<CommunityModuleKey, boolean>,
@@ -428,9 +479,9 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       if (!key) return true;
       // Group CEO master switch
       if (role.id === "group-ceo" && !showCommunity) return false;
-      return getRoleAccess(role.id, key);
+      return effectiveRoleIds.some((id) => getRoleAccess(id, key));
     },
-    [role, showCommunity, getRoleAccess, organizationSections],
+    [role, showCommunity, getRoleAccess, organizationSections, effectiveRoleIds],
   );
 
   return (

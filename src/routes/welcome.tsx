@@ -94,8 +94,16 @@ type PublicBookingSpace = {
   can_request: boolean;
 };
 
+type PublicSpaceAvailability = { starts_at: string; ends_at: string; status: string };
+
 const guestCountOptions = (capacity: number) =>
   Array.from({ length: Math.min(capacity, 1000) }, (_, index) => index + 1);
+
+const oneHourAfter = (time: string) => {
+  const [hours, minutes] = time.split(":").map(Number);
+  const totalMinutes = hours * 60 + minutes + 60;
+  return `${String(Math.floor(totalMinutes / 60) % 24).padStart(2, "0")}:${String(totalMinutes % 60).padStart(2, "0")}`;
+};
 
 type BookingTab = "tour" | "space";
 
@@ -791,6 +799,10 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
   const [tourGuests, setTourGuests] = useState("1");
   const [tourDate, setTourDate] = useState(tomorrowDate);
   const [tourTime, setTourTime] = useState("10:00");
+  const [tourAvailability, setTourAvailability] = useState<PublicSpaceAvailability[]>([]);
+  const [tourAvailabilityLoading, setTourAvailabilityLoading] = useState(false);
+  const [tourAvailabilityError, setTourAvailabilityError] = useState("");
+  const [tourAvailabilityCheckedFor, setTourAvailabilityCheckedFor] = useState("");
   const [tourNotes, setTourNotes] = useState("");
 
   /* ---- Space request form ---- */
@@ -804,6 +816,10 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
   const [spaceDate, setSpaceDate] = useState(tomorrowDate);
   const [spaceStart, setSpaceStart] = useState("09:00");
   const [spaceEnd, setSpaceEnd] = useState("13:00");
+  const [spaceAvailability, setSpaceAvailability] = useState<PublicSpaceAvailability[]>([]);
+  const [spaceAvailabilityLoading, setSpaceAvailabilityLoading] = useState(false);
+  const [spaceAvailabilityError, setSpaceAvailabilityError] = useState("");
+  const [spaceAvailabilityCheckedFor, setSpaceAvailabilityCheckedFor] = useState("");
   const [spaceNotes, setSpaceNotes] = useState("");
 
   /* ---- Confirmation ---- */
@@ -876,6 +892,28 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
   );
   const selectedTourSpace = tourSpaces.find((space) => space.id === tourSpaceId);
   const selectedRequestSpace = requestSpaces.find((space) => space.id === spaceId);
+  const selectedTourSpaceId = selectedTourSpace?.id ?? "";
+  const selectedRequestSpaceId = selectedRequestSpace?.id ?? "";
+  const tourAvailabilityKey = selectedTourSpace ? `${selectedTourSpace.id}:${tourDate}` : "";
+  const tourAvailabilityReady = tourAvailabilityCheckedFor === tourAvailabilityKey;
+  const tourEndTime = oneHourAfter(tourTime);
+  const tourStartsAt = Date.parse(`${tourDate}T${tourTime}:00+02:00`);
+  const tourEndsAt = Date.parse(`${tourDate}T${tourEndTime}:00+02:00`);
+  const tourSlotUnavailable = tourAvailability.some(
+    (slot) => Date.parse(slot.starts_at) < tourEndsAt && Date.parse(slot.ends_at) > tourStartsAt,
+  );
+  const isFullDayOfficeRequest = selectedRequestSpace?.category === "office";
+  const requestStartTime = isFullDayOfficeRequest ? "00:00" : spaceStart;
+  const requestEndTime = isFullDayOfficeRequest ? "23:59" : spaceEnd;
+  const spaceAvailabilityKey = selectedRequestSpace ? `${selectedRequestSpace.id}:${spaceDate}` : "";
+  const spaceAvailabilityReady = spaceAvailabilityCheckedFor === spaceAvailabilityKey;
+  const requestStartsAt = Date.parse(`${spaceDate}T${requestStartTime}:00+02:00`);
+  const requestEndsAt = Date.parse(`${spaceDate}T${requestEndTime}:00+02:00`);
+  const requestSlotUnavailable = spaceAvailability.some(
+    (slot) =>
+      Date.parse(slot.starts_at) < requestEndsAt &&
+      Date.parse(slot.ends_at) > requestStartsAt,
+  );
 
   useEffect(() => {
     if (tourBranches.length > 0 && !tourBranches.includes(tourBranch)) {
@@ -917,6 +955,102 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
       setSpaceGuests(String(capacity));
     }
   }, [selectedRequestSpace?.capacity, spaceGuests]);
+
+  useEffect(() => {
+    if (!open || activeTab !== "space" || !selectedRequestSpaceId || !spaceDate) {
+      setSpaceAvailability([]);
+      setSpaceAvailabilityLoading(false);
+      setSpaceAvailabilityError("");
+      setSpaceAvailabilityCheckedFor("");
+      return;
+    }
+    let cancelled = false;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setSpaceAvailabilityError("Workspace availability is not configured.");
+      setSpaceAvailability([]);
+      return;
+    }
+    const dayStart = new Date(`${spaceDate}T00:00:00+02:00`);
+    const nextDay = new Date(dayStart);
+    nextDay.setDate(nextDay.getDate() + 1);
+    setSpaceAvailabilityLoading(true);
+    setSpaceAvailabilityError("");
+    setSpaceAvailabilityCheckedFor("");
+    void Promise.resolve(supabase.rpc("get_public_facility_space_availability", {
+      p_space_id: selectedRequestSpaceId,
+      p_from: dayStart.toISOString(),
+      p_to: nextDay.toISOString(),
+    })).then(({ data, error }) => {
+      if (cancelled) return;
+      if (error) {
+        setSpaceAvailability([]);
+        setSpaceAvailabilityError(`Could not check availability: ${error.message}`);
+      } else {
+        setSpaceAvailability((data ?? []) as PublicSpaceAvailability[]);
+        setSpaceAvailabilityCheckedFor(`${selectedRequestSpaceId}:${spaceDate}`);
+      }
+      setSpaceAvailabilityLoading(false);
+    }).catch((cause: unknown) => {
+      if (cancelled) return;
+      setSpaceAvailability([]);
+      setSpaceAvailabilityError(
+        cause instanceof Error ? `Could not check availability: ${cause.message}` : "Could not check availability.",
+      );
+      setSpaceAvailabilityLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, open, selectedRequestSpaceId, spaceDate]);
+
+  useEffect(() => {
+    if (!open || activeTab !== "tour" || !selectedTourSpaceId || !tourDate) {
+      setTourAvailability([]);
+      setTourAvailabilityLoading(false);
+      setTourAvailabilityError("");
+      setTourAvailabilityCheckedFor("");
+      return;
+    }
+    let cancelled = false;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setTourAvailabilityError("Workspace availability is not configured.");
+      setTourAvailability([]);
+      return;
+    }
+    const dayStart = new Date(`${tourDate}T00:00:00+02:00`);
+    const nextDay = new Date(dayStart);
+    nextDay.setDate(nextDay.getDate() + 1);
+    setTourAvailabilityLoading(true);
+    setTourAvailabilityError("");
+    setTourAvailabilityCheckedFor("");
+    void Promise.resolve(supabase.rpc("get_public_facility_space_availability", {
+      p_space_id: selectedTourSpaceId,
+      p_from: dayStart.toISOString(),
+      p_to: nextDay.toISOString(),
+    })).then(({ data, error }) => {
+      if (cancelled) return;
+      if (error) {
+        setTourAvailability([]);
+        setTourAvailabilityError(`Could not check availability: ${error.message}`);
+      } else {
+        setTourAvailability((data ?? []) as PublicSpaceAvailability[]);
+        setTourAvailabilityCheckedFor(`${selectedTourSpaceId}:${tourDate}`);
+      }
+      setTourAvailabilityLoading(false);
+    }).catch((cause: unknown) => {
+      if (cancelled) return;
+      setTourAvailability([]);
+      setTourAvailabilityError(
+        cause instanceof Error ? `Could not check availability: ${cause.message}` : "Could not check availability.",
+      );
+      setTourAvailabilityLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, open, selectedTourSpaceId, tourDate]);
 
   const submitRequest = async (details: {
     name: string;
@@ -996,8 +1130,20 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
       toast.error("Please complete your name, email and phone.");
       return;
     }
+    if (tourTime >= "23:00") {
+      toast.error("Choose a tour start time before 23:00.");
+      return;
+    }
     if (!selectedTourSpace) {
       toast.error("Choose an available space to tour.");
+      return;
+    }
+    if (tourAvailabilityLoading || !tourAvailabilityReady || tourAvailabilityError) {
+      toast.error(tourAvailabilityError || "Wait for the selected tour time availability check.");
+      return;
+    }
+    if (tourSlotUnavailable) {
+      toast.error("That tour time is no longer available. Choose another time.");
       return;
     }
     const ok = await submitRequest({
@@ -1009,11 +1155,7 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
       requestType: "tour",
       date: tourDate,
       startTime: tourTime,
-      endTime: (() => {
-        const [h, m] = tourTime.split(":").map(Number);
-        const end = new Date(2000, 0, 1, h, m + 60);
-        return `${String(end.getHours()).padStart(2, "0")}:${String(end.getMinutes()).padStart(2, "0")}`;
-      })(),
+      endTime: tourEndTime,
       guests: tourGuests,
       notes: tourNotes,
     });
@@ -1030,7 +1172,7 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
       toast.error("Please complete your name, email and phone.");
       return;
     }
-    if (spaceEnd <= spaceStart) {
+    if (!isFullDayOfficeRequest && spaceEnd <= spaceStart) {
       toast.error("Booking end time must be after the start time.");
       return;
     }
@@ -1055,8 +1197,8 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
       spaceId: selectedRequestSpace.id,
       requestType: "space",
       date: spaceDate,
-      startTime: spaceStart,
-      endTime: spaceEnd,
+      startTime: requestStartTime,
+      endTime: requestEndTime,
       guests: spaceGuests,
       notes: spaceNotes,
     });
@@ -1170,7 +1312,45 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-medium">Preferred time</label>
-                  <Input type="time" value={tourTime} onChange={(e) => setTourTime(e.target.value)} className="bg-muted/30" />
+                  <Input type="time" max="22:59" value={tourTime} onChange={(e) => setTourTime(e.target.value)} className="bg-muted/30" />
+                </div>
+                <div className="sm:col-span-2 rounded-md border bg-muted/20 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-medium">
+                        Tour availability · {new Date(`${tourDate}T00:00:00`).toLocaleDateString("en-ZA")}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Tours are one-hour appointments. Requested, quoted, and confirmed bookings hold their time slots.
+                      </p>
+                    </div>
+                    <Badge variant={tourSlotUnavailable ? "destructive" : "secondary"}>
+                      {tourAvailabilityLoading || !tourAvailabilityReady
+                        ? "Checking…"
+                        : tourSlotUnavailable
+                          ? "Unavailable"
+                          : "Available"}
+                    </Badge>
+                  </div>
+                  {tourAvailabilityError ? (
+                    <p role="alert" className="mt-2 text-sm text-destructive">{tourAvailabilityError}</p>
+                  ) : null}
+                  {!tourAvailabilityLoading && !tourAvailabilityError && tourAvailability.length ? (
+                    <ul className="mt-3 space-y-1 border-t pt-2">
+                      {tourAvailability.map((slot) => (
+                        <li key={`${slot.starts_at}-${slot.ends_at}`} className="flex justify-between gap-3 text-xs">
+                          <span>
+                            {new Date(slot.starts_at).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })}
+                            {" – "}
+                            {new Date(slot.ends_at).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })}
+                          </span>
+                          <span className="capitalize text-muted-foreground">
+                            {slot.status === "requested" ? "Awaiting review" : slot.status === "quoted" ? "Quote pending" : "Booked"}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
                 <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-xs font-medium">Notes (optional)</label>
@@ -1179,7 +1359,18 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
               </div>
               {spacesError ? <p role="alert" className="mt-4 text-sm text-destructive">{spacesError}</p> : null}
               <div className="mt-6 flex justify-end">
-                <Button onClick={submitTour} disabled={spacesLoading || !selectedTourSpace} className="gap-1.5 px-6 bg-brand hover:bg-brand/90 text-white">
+                <Button
+                  onClick={submitTour}
+                  disabled={
+                    spacesLoading ||
+                    !selectedTourSpace ||
+                    tourAvailabilityLoading ||
+                    !tourAvailabilityReady ||
+                    Boolean(tourAvailabilityError) ||
+                    tourSlotUnavailable
+                  }
+                  className="gap-1.5 px-6 bg-brand hover:bg-brand/90 text-white"
+                >
                   <CheckCircle2 className="size-4" /> Request tour
                 </Button>
               </div>
@@ -1250,13 +1441,67 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                     <Input type="number" min="1" max="1000" value={spaceGuests} onChange={(e) => setSpaceGuests(e.target.value)} className="bg-muted/30" />
                   )}
                 </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium">Start time</label>
-                  <Input type="time" value={spaceStart} onChange={(e) => setSpaceStart(e.target.value)} className="bg-muted/30" />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium">End time</label>
-                  <Input type="time" value={spaceEnd} onChange={(e) => setSpaceEnd(e.target.value)} className="bg-muted/30" />
+                {isFullDayOfficeRequest ? (
+                  <div className="sm:col-span-2 rounded-md border bg-muted/20 p-3 text-sm">
+                    <p className="font-medium">Full-day private office request</p>
+                    <p className="mt-1 text-muted-foreground">
+                      This office will be reserved for the whole selected date while the branch
+                      reviews your request.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium">Start time</label>
+                      <Input type="time" value={spaceStart} onChange={(e) => setSpaceStart(e.target.value)} className="bg-muted/30" />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium">End time</label>
+                      <Input type="time" value={spaceEnd} onChange={(e) => setSpaceEnd(e.target.value)} className="bg-muted/30" />
+                    </div>
+                  </>
+                )}
+                <div className="sm:col-span-2 rounded-md border bg-muted/20 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-medium">
+                        Availability · {new Date(`${spaceDate}T00:00:00`).toLocaleDateString("en-ZA")}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {isFullDayOfficeRequest
+                          ? "A full-day request is unavailable if any booking overlaps that date."
+                          : "Requested, quoted, and confirmed bookings hold their time slots."}
+                      </p>
+                    </div>
+                    <Badge variant={requestSlotUnavailable ? "destructive" : "secondary"}>
+                      {spaceAvailabilityLoading || !spaceAvailabilityReady
+                        ? "Checking…"
+                        : requestSlotUnavailable
+                          ? "Unavailable"
+                          : "Available"}
+                    </Badge>
+                  </div>
+                  {spaceAvailabilityError ? (
+                    <p role="alert" className="mt-2 text-sm text-destructive">
+                      {spaceAvailabilityError}
+                    </p>
+                  ) : null}
+                  {!spaceAvailabilityLoading && !spaceAvailabilityError && spaceAvailability.length ? (
+                    <ul className="mt-3 space-y-1 border-t pt-2">
+                      {spaceAvailability.map((slot) => (
+                        <li key={`${slot.starts_at}-${slot.ends_at}`} className="flex justify-between gap-3 text-xs">
+                          <span>
+                            {new Date(slot.starts_at).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })}
+                            {" – "}
+                            {new Date(slot.ends_at).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })}
+                          </span>
+                          <span className="capitalize text-muted-foreground">
+                            {slot.status === "requested" ? "Awaiting review" : slot.status === "quoted" ? "Quote pending" : "Booked"}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
                 <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-xs font-medium">Notes (optional)</label>
@@ -1265,7 +1510,18 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
               </div>
               {spacesError ? <p role="alert" className="mt-4 text-sm text-destructive">{spacesError}</p> : null}
               <div className="mt-6 flex justify-end">
-                <Button onClick={submitSpace} disabled={spacesLoading || !selectedRequestSpace} className="gap-1.5 px-6 bg-brand hover:bg-brand/90 text-white">
+                <Button
+                  onClick={submitSpace}
+                  disabled={
+                    spacesLoading ||
+                    !selectedRequestSpace ||
+                    spaceAvailabilityLoading ||
+                    !spaceAvailabilityReady ||
+                    Boolean(spaceAvailabilityError) ||
+                    requestSlotUnavailable
+                  }
+                  className="gap-1.5 px-6 bg-brand hover:bg-brand/90 text-white"
+                >
                   <CheckCircle2 className="size-4" /> Request this space
                 </Button>
               </div>

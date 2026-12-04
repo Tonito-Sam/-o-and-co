@@ -17,6 +17,9 @@ import { useRole } from "@/lib/role-context";
 import { VirtualTour } from "@/components/VirtualTour";
 import { tours } from "@/lib/tours";
 import { requestTourLandscape } from "@/lib/tour-orientation";
+import { hasBranchManagerPrivileges } from "@/lib/mock";
+import { UnionStationMenuPicker } from "@/components/UnionStationMenuPicker";
+import { formatUnionStationMenuRequirements } from "@/lib/union-station-menu";
 
 export const Route = createFileRoute("/union-station")({
   head: () => ({ meta: [{ title: "Union Station Bookings — WorkspaceOS" }] }),
@@ -36,11 +39,10 @@ function PublicUnionStation() {
   const navigate = useNavigate();
   const assignedBranches = role.branchNames?.length ? role.branchNames : [role.branch ?? ""];
   const isKyalamiBranchManager =
-    role.id === "branch-manager" &&
+    hasBranchManagerPrivileges(role.id) &&
     assignedBranches.some((branch) => branch.trim().toLowerCase() === "kyalami");
   const isUnauthorizedBranchManager =
-    role.id === "branch-manager" &&
-    !isKyalamiBranchManager;
+    hasBranchManagerPrivileges(role.id) && !isKyalamiBranchManager;
   const [bookings, setBookings] = useState<CalendarEvent[]>([]);
   const [availabilityLoading, setAvailabilityLoading] = useState(true);
   const [availabilityError, setAvailabilityError] = useState("");
@@ -66,6 +68,7 @@ function PublicUnionStation() {
     catering: "",
     cateringDetails: "",
     menuRequirements: [] as string[],
+    menuSelections: [] as string[],
     menuDetails: "",
     equipmentRequirements: [] as string[],
     equipmentDetails: "",
@@ -143,10 +146,11 @@ function PublicUnionStation() {
     form.date >= new Date().toISOString().slice(0, 10) &&
     Boolean(form.start) &&
     Boolean(form.end) &&
-    form.end > form.start &&
+    form.end !== form.start &&
+    form.end <= "02:00" &&
     Number.isInteger(Number(form.attendees)) &&
     Number(form.attendees) > 0 &&
-    Number(form.attendees) <= 450 &&
+    Number(form.attendees) <= 300 &&
     form.catering.trim().length > 0;
   const requestIsComplete = contactIsComplete && eventPlanIsComplete;
 
@@ -180,6 +184,15 @@ function PublicUnionStation() {
         equipmentDetails: next.includes("Other") ? current.equipmentDetails : "",
       };
     });
+  };
+
+  const toggleMenuSelection = (itemId: string) => {
+    setForm((current) => ({
+      ...current,
+      menuSelections: current.menuSelections.includes(itemId)
+        ? current.menuSelections.filter((selected) => selected !== itemId)
+        : [...current.menuSelections, itemId],
+    }));
   };
 
   const continueToEventPlan = () => {
@@ -221,7 +234,11 @@ function PublicUnionStation() {
         p_notes: form.notes.trim() || null,
         p_estimate_zar: 0,
         p_alternate_phone: form.alternatePhone.trim() || null,
-        p_menu_requirements: [...form.menuRequirements, form.menuDetails.trim()].filter(Boolean).join(": "),
+        p_menu_requirements: formatUnionStationMenuRequirements(
+          form.menuSelections,
+          form.menuRequirements,
+          form.menuDetails,
+        ),
         p_equipment_requirements: [...form.equipmentRequirements, form.equipmentDetails.trim()].filter(Boolean).join(": "),
       });
       if (error) {
@@ -363,13 +380,13 @@ function PublicUnionStation() {
                       <Input type="time" value={form.start} onChange={(event) => setForm({ ...form, start: event.target.value })} required />
                     </div>
                     <div className="space-y-1.5">
-                      <Label>Finish time <span aria-hidden="true" className="text-destructive">*</span></Label>
-                      <Input type="time" value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })} required />
+                      <Label>Finish time (latest 2:00 AM) <span aria-hidden="true" className="text-destructive">*</span></Label>
+                      <Input type="time" max="02:00" value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })} required />
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Expected guests <span aria-hidden="true" className="text-destructive">*</span></Label>
-                    <Input type="number" min={1} step={1} value={form.attendees} onChange={(event) => setForm({ ...form, attendees: event.target.value })} required />
+                    <Label>Expected guests (up to 300) <span aria-hidden="true" className="text-destructive">*</span></Label>
+                    <Input type="number" min={1} max={300} step={1} value={form.attendees} onChange={(event) => setForm({ ...form, attendees: event.target.value })} required />
                   </div>
                   <div className="space-y-1.5">
                     <Label>Room layout</Label>
@@ -406,11 +423,11 @@ function PublicUnionStation() {
                     {form.catering === "Other / dietary requirements" && <Input value={form.cateringDetails} onChange={(event) => setForm({ ...form, cateringDetails: event.target.value })} placeholder="Optional: describe catering or dietary needs" />}
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Menu requirements</Label>
+                    <Label>Dietary requirements</Label>
                     <Popover>
                       <PopoverTrigger asChild>
-                        <Button type="button" variant="outline" role="combobox" aria-label="Menu requirements" className="w-full justify-between gap-2 font-normal">
-                          <span className="truncate text-left">{form.menuRequirements.length ? form.menuRequirements.join(", ") : "Optional — select menu requirements"}</span>
+                        <Button type="button" variant="outline" role="combobox" aria-label="Dietary requirements" className="w-full justify-between gap-2 font-normal">
+                          <span className="truncate text-left">{form.menuRequirements.length ? form.menuRequirements.join(", ") : "Optional — select dietary requirements"}</span>
                           <ChevronDown className="size-4 shrink-0 opacity-50" />
                         </Button>
                       </PopoverTrigger>
@@ -452,6 +469,13 @@ function PublicUnionStation() {
                   <div className="space-y-1.5">
                     <Label>AV and production</Label>
                     <Input value={form.avRequirements} onChange={(event) => setForm({ ...form, avRequirements: event.target.value })} placeholder="Optional; separate items with commas" />
+                  </div>
+                  <div className="md:col-span-2">
+                    <UnionStationMenuPicker
+                      selectedItemIds={form.menuSelections}
+                      onToggle={toggleMenuSelection}
+                      idPrefix="union-station-route-menu"
+                    />
                   </div>
                 </>}
               </div>

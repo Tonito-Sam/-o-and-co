@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { MessageSquare, Plus, RefreshCw, Search, Send, Users } from "lucide-react";
+import {
+  Ban,
+  Flag,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  ShieldAlert,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,6 +66,39 @@ type DirectThread = {
 };
 
 type ActiveConversation = { kind: "channel" | "direct"; id: string } | null;
+type SafetyReport = {
+  id: string;
+  reporter_name: string;
+  target_user_id: string | null;
+  target_user_name: string;
+  source_type: "user" | "community_post" | "channel_message" | "direct_message";
+  source_id: string | null;
+  content_snapshot: string | null;
+  reason: string;
+  details: string | null;
+  created_at: string;
+};
+type BlockedProfile = {
+  user_id: string;
+  full_name: string;
+  avatar_url: string | null;
+  blocked_at: string;
+};
+type ReportTarget = {
+  userId: string;
+  sourceType: SafetyReport["source_type"];
+  sourceId: string | null;
+  userName: string;
+};
+
+const safetyReportReasons = [
+  { value: "harassment", label: "Harassment or bullying" },
+  { value: "hate_or_violence", label: "Hate or violent content" },
+  { value: "sexual_content", label: "Sexual content" },
+  { value: "spam", label: "Spam or scam" },
+  { value: "threats", label: "Threats" },
+  { value: "other", label: "Other concern" },
+];
 
 const messageTime = (value: string) =>
   new Intl.DateTimeFormat("en-ZA", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
@@ -69,6 +113,14 @@ const initials = (name: string) =>
 
 export function LiveMessagingBoard() {
   const { role } = useRole();
+  const canModerate = [
+    "superadmin",
+    "group-admin",
+    "group-ceo",
+    "crm-manager",
+    "sales-manager",
+    "finance",
+  ].includes(role.id);
   const [userId, setUserId] = useState("");
   const [userName, setUserName] = useState("You");
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -87,6 +139,16 @@ export function LiveMessagingBoard() {
   const [loading, setLoading] = useState(true);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [error, setError] = useState("");
+  const [safetyError, setSafetyError] = useState("");
+  const [safetyReports, setSafetyReports] = useState<SafetyReport[]>([]);
+  const [blockedUsers, setBlockedUsers] = useState<BlockedProfile[]>([]);
+  const [blockedUsersOpen, setBlockedUsersOpen] = useState(false);
+  const [updatingBlockedUserId, setUpdatingBlockedUserId] = useState("");
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [reportReason, setReportReason] = useState("other");
+  const [reportDetails, setReportDetails] = useState("");
+  const [submittingReport, setSubmittingReport] = useState(false);
+  const [resolvingReportId, setResolvingReportId] = useState("");
   const [directoryUnavailable, setDirectoryUnavailable] = useState(false);
 
   const profileNames = useMemo(
@@ -127,8 +189,15 @@ export function LiveMessagingBoard() {
     }
 
     setUserId(user.id);
-    const [profileResult, channelResult, membershipResult, directoryResult, memberResult] =
-      await Promise.all([
+    const [
+      profileResult,
+      channelResult,
+      membershipResult,
+      directoryResult,
+      memberResult,
+      blockedResult,
+      reportResult,
+    ] = await Promise.all([
         supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle(),
         supabase
           .from("messaging_channels")
@@ -141,6 +210,17 @@ export function LiveMessagingBoard() {
           .eq("profile_id", user.id),
         supabase.rpc("get_messaging_directory", { _search: null }),
         supabase.from("direct_thread_members").select("thread_id").eq("profile_id", user.id),
+        supabase.rpc("get_blocked_users"),
+        canModerate
+          ? supabase
+              .from("user_content_reports")
+              .select(
+                "id,reporter_name,target_user_id,target_user_name,source_type,source_id,content_snapshot,reason,details,created_at",
+              )
+              .eq("status", "open")
+              .order("created_at", { ascending: false })
+              .limit(100)
+          : Promise.resolve({ data: [], error: null }),
       ]);
 
     if (profileResult.data?.full_name) setUserName(profileResult.data.full_name);
@@ -163,6 +243,15 @@ export function LiveMessagingBoard() {
       setDirectoryUnavailable(false);
       setDirectory((directoryResult.data ?? []) as WorkspaceProfile[]);
     }
+
+    const safetyErrors = [blockedResult.error, reportResult.error].filter(Boolean);
+    setSafetyError(
+      safetyErrors.length
+        ? `Safety tools need a database update: ${safetyErrors.map((result) => result?.message).join("; ")}`
+        : "",
+    );
+    if (!blockedResult.error) setBlockedUsers((blockedResult.data ?? []) as BlockedProfile[]);
+    if (!reportResult.error) setSafetyReports((reportResult.data ?? []) as SafetyReport[]);
 
     const threadIds = (memberResult.data ?? []).map(({ thread_id }) => thread_id);
     if (memberResult.error || threadIds.length === 0) {
@@ -213,7 +302,7 @@ export function LiveMessagingBoard() {
       (current) =>
         current ?? (availableChannels[0] ? { kind: "channel", id: availableChannels[0].id } : null),
     );
-  }, []);
+  }, [canModerate]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -332,6 +421,113 @@ export function LiveMessagingBoard() {
     setActive({ kind: "direct", id: data as string });
   };
 
+  const openSafetyReport = (target: ReportTarget) => {
+    setReportTarget(target);
+    setReportReason("other");
+    setReportDetails("");
+  };
+
+  const submitSafetyReport = async () => {
+    if (!reportTarget) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      toast.error("Safety reporting is unavailable.");
+      return;
+    }
+
+    setSubmittingReport(true);
+    const { error: reportError } = await supabase.rpc("report_user_content", {
+      _target_user_id: reportTarget.userId,
+      _source_type: reportTarget.sourceType,
+      _source_id: reportTarget.sourceId,
+      _reason: reportReason,
+      _details: reportDetails.trim() || null,
+    });
+    setSubmittingReport(false);
+    if (reportError) {
+      toast.error(`Could not submit report: ${reportError.message}`);
+      return;
+    }
+
+    setReportTarget(null);
+    setReportDetails("");
+    toast.success("Report submitted for review.");
+    if (canModerate) await loadWorkspace();
+  };
+
+  const blockUser = async (targetUserId: string, targetName: string) => {
+    if (
+      !window.confirm(
+        `Block ${targetName}? Their community posts and messages will be hidden from you, and neither of you can start or continue direct messages.`,
+      )
+    ) {
+      return;
+    }
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      toast.error("User blocking is unavailable.");
+      return;
+    }
+
+    const { error: blockError } = await supabase.rpc("block_user", {
+      _blocked_user_id: targetUserId,
+    });
+    if (blockError) {
+      toast.error(`Could not block user: ${blockError.message}`);
+      return;
+    }
+
+    setActive(null);
+    setMessages([]);
+    toast.success(`${targetName} was blocked.`);
+    await loadWorkspace();
+  };
+
+  const unblockUser = async (target: BlockedProfile) => {
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      toast.error("User blocking is unavailable.");
+      return;
+    }
+
+    setUpdatingBlockedUserId(target.user_id);
+    const { error: unblockError } = await supabase.rpc("unblock_user", {
+      _blocked_user_id: target.user_id,
+    });
+    setUpdatingBlockedUserId("");
+    if (unblockError) {
+      toast.error(`Could not unblock user: ${unblockError.message}`);
+      return;
+    }
+
+    toast.success(`${target.full_name} was unblocked.`);
+    await loadWorkspace();
+  };
+
+  const resolveSafetyReport = async (report: SafetyReport, action: "dismiss" | "remove") => {
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      toast.error("Moderation tools are unavailable.");
+      return;
+    }
+
+    setResolvingReportId(report.id);
+    const { error: resolveError } = await supabase.rpc("resolve_user_content_report", {
+      _report_id: report.id,
+      _action: action,
+      _moderator_note: null,
+    });
+    setResolvingReportId("");
+    if (resolveError) {
+      toast.error(`Could not resolve report: ${resolveError.message}`);
+      return;
+    }
+
+    setSafetyReports((current) => current.filter((item) => item.id !== report.id));
+    toast.success(action === "remove" ? "Reported content removed." : "Report dismissed.");
+    if (active && action === "remove") await loadActiveMessages();
+  };
+
   return (
     <div className="mx-auto max-w-350 space-y-5">
       <PageHeader
@@ -340,6 +536,14 @@ export function LiveMessagingBoard() {
         description={`Channels and direct conversations for ${role.title}.`}
         actions={
           <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setBlockedUsersOpen(true)}
+            >
+              <Ban className="mr-1.5 size-4" />
+              Blocked ({blockedUsers.length})
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -364,6 +568,84 @@ export function LiveMessagingBoard() {
         >
           {error}
         </p>
+      ) : null}
+      {safetyError ? (
+        <p
+          role="alert"
+          className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-900 dark:text-amber-100"
+        >
+          {safetyError}
+        </p>
+      ) : null}
+
+      {canModerate ? (
+        <section className="space-y-3 rounded-lg border bg-card p-4">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="size-4 text-brand" />
+            <h2 className="font-display font-semibold">Safety report queue</h2>
+            <Badge variant="outline">{safetyReports.length} open</Badge>
+          </div>
+          {safetyReports.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No open user or chat reports.</p>
+          ) : (
+            <div className="space-y-3">
+              {safetyReports.map((report) => (
+                <article key={report.id} className="rounded-md border p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="secondary">
+                        {report.source_type.replaceAll("_", " ")}
+                      </Badge>
+                      <span className="text-sm font-medium">{report.reason.replaceAll("_", " ")}</span>
+                      <span className="text-xs text-muted-foreground">
+                        Reported by {report.reporter_name}
+                      </span>
+                    </div>
+                    <time className="text-xs text-muted-foreground">
+                      {messageTime(report.created_at)}
+                    </time>
+                  </div>
+                  <p className="mt-2 text-sm">
+                    Reported account: <span className="font-medium">{report.target_user_name}</span>
+                  </p>
+                  {report.content_snapshot ? (
+                    <blockquote className="mt-2 border-l-2 pl-3 text-sm text-muted-foreground">
+                      {report.content_snapshot}
+                    </blockquote>
+                  ) : null}
+                  {report.details ? (
+                    <p className="mt-2 text-sm text-muted-foreground">{report.details}</p>
+                  ) : null}
+                  <div className="mt-3 flex flex-wrap justify-end gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={resolvingReportId === report.id}
+                      onClick={() => void resolveSafetyReport(report, "dismiss")}
+                    >
+                      Dismiss
+                    </Button>
+                    {report.source_type !== "user" ? (
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={resolvingReportId === report.id}
+                        onClick={() => {
+                          if (window.confirm("Remove this reported content? This cannot be undone.")) {
+                            void resolveSafetyReport(report, "remove");
+                          }
+                        }}
+                      >
+                        <Trash2 className="mr-1.5 size-4" />
+                        Remove content
+                      </Button>
+                    ) : null}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
       ) : null}
 
       <section className="grid h-[min(72vh,760px)] min-h-[480px] grid-cols-[minmax(190px,240px)_minmax(0,1fr)] overflow-hidden rounded-lg border bg-card lg:grid-cols-[minmax(210px,260px)_minmax(0,1fr)]">
@@ -500,6 +782,34 @@ export function LiveMessagingBoard() {
                       ? "Unsubscribe"
                       : "Subscribe"}
                   </Button>
+                ) : activeThread ? (
+                  <div className="flex shrink-0 gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        openSafetyReport({
+                          userId: activeThread.partner_id,
+                          sourceType: "user",
+                          sourceId: null,
+                          userName: activeTitle || "Workspace member",
+                        })
+                      }
+                    >
+                      <Flag className="mr-1.5 size-4" />
+                      Report
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        void blockUser(activeThread.partner_id, activeTitle || "Workspace member")
+                      }
+                    >
+                      <Ban className="mr-1.5 size-4" />
+                      Block
+                    </Button>
+                  </div>
                 ) : null}
               </header>
 
@@ -542,6 +852,38 @@ export function LiveMessagingBoard() {
                             <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6">
                               {message.body}
                             </p>
+                            {!ownMessage ? (
+                              <div className="mt-1 flex gap-1">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 px-2 text-xs text-muted-foreground"
+                                  onClick={() =>
+                                    openSafetyReport({
+                                      userId: message.author_id,
+                                      sourceType:
+                                        active?.kind === "direct"
+                                          ? "direct_message"
+                                          : "channel_message",
+                                      sourceId: message.id,
+                                      userName: author,
+                                    })
+                                  }
+                                >
+                                  <Flag className="mr-1 size-3" />
+                                  Report
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 px-2 text-xs text-muted-foreground"
+                                  onClick={() => void blockUser(message.author_id, author)}
+                                >
+                                  <Ban className="mr-1 size-3" />
+                                  Block
+                                </Button>
+                              </div>
+                            ) : null}
                           </div>
                         </article>
                       );
@@ -647,6 +989,99 @@ export function LiveMessagingBoard() {
               disabled={!selectedRecipient || !firstMessage.trim() || directoryUnavailable}
             >
               Send message
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={blockedUsersOpen} onOpenChange={setBlockedUsersOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Blocked people</DialogTitle>
+            <DialogDescription>
+              Blocked people cannot start or continue direct messages with you, and their community
+              posts and messages are hidden from you.
+            </DialogDescription>
+          </DialogHeader>
+          {blockedUsers.length === 0 ? (
+            <p className="py-4 text-sm text-muted-foreground">You have not blocked anyone.</p>
+          ) : (
+            <div className="max-h-80 space-y-2 overflow-y-auto">
+              {blockedUsers.map((person) => (
+                <div
+                  key={person.user_id}
+                  className="flex items-center justify-between gap-3 rounded-md border p-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{person.full_name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Blocked {messageTime(person.blocked_at)}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={updatingBlockedUserId === person.user_id}
+                    onClick={() => void unblockUser(person)}
+                  >
+                    Unblock
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBlockedUsersOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={reportTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setReportTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Report {reportTarget?.userName ?? "workspace member"}</DialogTitle>
+            <DialogDescription>
+              Reports are reviewed by authorized workspace moderators. Choose the closest reason and
+              include context if helpful.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <label className="block space-y-1.5 text-sm font-medium">
+              Reason
+              <select
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-normal"
+                value={reportReason}
+                onChange={(event) => setReportReason(event.target.value)}
+              >
+                {safetyReportReasons.map((reason) => (
+                  <option key={reason.value} value={reason.value}>
+                    {reason.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Textarea
+              value={reportDetails}
+              onChange={(event) => setReportDetails(event.target.value)}
+              placeholder="Additional details (optional)"
+              rows={4}
+              maxLength={2000}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setReportTarget(null)}>
+              Cancel
+            </Button>
+            <Button onClick={() => void submitSafetyReport()} disabled={submittingReport}>
+              <Flag className="mr-1.5 size-4" />
+              Submit report
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { PageHeader, StatCard } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { branches, ROLES, type RoleDef } from "@/lib/mock";
+import { branches, hasBranchManagerPrivileges, ROLES, type RoleDef } from "@/lib/mock";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   Activity,
@@ -89,6 +89,7 @@ export function RoleOperationsDashboard({
   firstName: string;
 }) {
   const isSuperadmin = role.id === "superadmin";
+  const isBranchManager = hasBranchManagerPrivileges(role.id);
   const branchName =
     role.id === "lydia-admin"
       ? "Union Station"
@@ -142,7 +143,7 @@ export function RoleOperationsDashboard({
       let facilityOfficeRows: { status: string }[] = [];
       let tenantLeaseRows: BranchLeaseRow[] = [];
       let managerDataError: string | null = null;
-      if (role.id === "branch-manager") {
+      if (isBranchManager) {
         const [facilitySpaces, tenants] = await Promise.all([
           supabase
             .from("facility_spaces")
@@ -181,7 +182,7 @@ export function RoleOperationsDashboard({
         ).length;
       }
       const followUpResults = await Promise.all([
-        role.id === "branch-manager"
+        isBranchManager
           ? supabase
               .from("branch_resource_bookings")
               .select("id", { count: "exact", head: true })
@@ -189,7 +190,7 @@ export function RoleOperationsDashboard({
               .gte("starts_at", now)
               .in("status", ["requested", "quoted", "confirmed"])
           : Promise.resolve(null),
-        role.id === "branch-manager"
+        isBranchManager
           ? supabase
               .from("support_tickets")
               .select("id", { count: "exact", head: true })
@@ -212,7 +213,7 @@ export function RoleOperationsDashboard({
       if (!active) return;
       const queryError = [
         managerDataError,
-        ...(role.id === "branch-manager"
+        ...(isBranchManager
           ? []
           : [officeResult.error?.message, deskResult.error?.message]),
         eventResult.error?.message,
@@ -229,19 +230,19 @@ export function RoleOperationsDashboard({
       cutoffDate.setDate(cutoffDate.getDate() + 30);
       const cutoffKey = dateKey(cutoffDate);
       const availableOffices =
-        role.id === "branch-manager"
+        isBranchManager
           ? facilityOfficeRows.filter(({ status }) => status === "vacant").length
           : offices.filter(({ status }) => status === "available").length;
       const totalOffices =
-        role.id === "branch-manager" ? facilityOfficeRows.length : offices.length;
+        isBranchManager ? facilityOfficeRows.length : offices.length;
       setSnapshot({
         availableOffices,
         totalOffices,
         availableDesks:
-          role.id === "branch-manager"
+          isBranchManager
             ? 0
             : desks.filter(({ status }) => status === "available").length,
-        totalDesks: role.id === "branch-manager" ? 0 : desks.length,
+        totalDesks: isBranchManager ? 0 : desks.length,
         expiredLeases: tenantLeaseRows.filter(
           ({ rental_end_date }) => rental_end_date && rental_end_date < todayKey,
         ).length,
@@ -271,7 +272,7 @@ export function RoleOperationsDashboard({
     return () => {
       active = false;
     };
-  }, [branchName, isSuperadmin, role.id]);
+  }, [branchName, isBranchManager, isSuperadmin, role.id]);
 
   const config = {
     superadmin: {
@@ -319,14 +320,14 @@ export function RoleOperationsDashboard({
       ],
     },
     "community-manager": {
-      title: `${branchName ?? "Branch"} community`,
+      title: `${branchName ?? "Branch"} operations`,
       description:
-        "Keep the local community active through events, useful updates, and timely follow-up.",
+        "A branch-level view of vacant offices, lease dates, upcoming requests, and service issues.",
       links: [
-        { label: "Events", to: "/events", icon: CalendarDays },
-        { label: "Community feed", to: "/community", icon: MessageSquare },
-        { label: "Content hub", to: "/content", icon: FileText },
-        { label: "Bookings", to: "/bookings", icon: DoorOpen },
+        { label: "Facilities", to: "/facilities", icon: DoorOpen },
+        { label: "Bookings", to: "/bookings", icon: CalendarDays },
+        { label: "Support queue", to: "/support", icon: CircleHelp },
+        { label: "Tenants", to: "/tenants", icon: Users },
       ],
     },
     "lydia-admin": {
@@ -355,7 +356,7 @@ export function RoleOperationsDashboard({
   const availableSpaces = snapshot.availableOffices + snapshot.availableDesks;
   const totalSpaces = snapshot.totalOffices + snapshot.totalDesks;
   const focusHighlights =
-    role.id === "branch-manager"
+    isBranchManager
       ? [
           {
             label: "Vacant offices",
@@ -468,7 +469,6 @@ export function RoleOperationsDashboard({
     );
   }
 
-  const isBranchManager = role.id === "branch-manager";
   const isCafeManager = role.id === "cafe-manager";
   const isRosebankSales = role.id === "rosebank-sales";
   const isCommunityManager = role.id === "community-manager";

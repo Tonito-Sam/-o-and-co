@@ -19,6 +19,8 @@ import { Route as TenantsRouteImport } from './routes/tenants'
 import { Route as TenantAccessRouteImport } from './routes/tenant-access'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as StaffRouteImport } from './routes/staff'
+import { Route as ReceptionRouteImport } from './routes/reception'
+import { Route as ProcurementRouteImport } from './routes/procurement'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as OutreachRouteImport } from './routes/outreach'
 import { Route as OrganizationRouteImport } from './routes/organization'
@@ -29,6 +31,7 @@ import { Route as MarketplaceRouteImport } from './routes/marketplace'
 import { Route as LeadsIntelligenceRouteImport } from './routes/leads-intelligence'
 import { Route as FacilitiesRouteImport } from './routes/facilities'
 import { Route as EventsRouteImport } from './routes/events'
+import { Route as DeleteAccountRouteImport } from './routes/delete-account'
 import { Route as CrmRouteImport } from './routes/crm'
 import { Route as CrawlerIntelligenceRouteImport } from './routes/crawler-intelligence'
 import { Route as ContentRouteImport } from './routes/content'
@@ -107,6 +110,16 @@ const StaffRoute = StaffRouteImport.update({
   path: '/staff',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ReceptionRoute = ReceptionRouteImport.update({
+  id: '/reception',
+  path: '/reception',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProcurementRoute = ProcurementRouteImport.update({
+  id: '/procurement',
+  path: '/procurement',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
@@ -155,6 +168,11 @@ const FacilitiesRoute = FacilitiesRouteImport.update({
 const EventsRoute = EventsRouteImport.update({
   id: '/events',
   path: '/events',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeleteAccountRoute = DeleteAccountRouteImport.update({
+  id: '/delete-account',
+  path: '/delete-account',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CrmRoute = CrmRouteImport.update({
@@ -306,6 +324,7 @@ export interface FileRoutesByFullPath {
   '/content': typeof ContentRouteWithChildren
   '/crawler-intelligence': typeof CrawlerIntelligenceRoute
   '/crm': typeof CrmRoute
+  '/delete-account': typeof DeleteAccountRoute
   '/events': typeof EventsRoute
   '/facilities': typeof FacilitiesRoute
   '/leads-intelligence': typeof LeadsIntelligenceRoute
@@ -316,6 +335,8 @@ export interface FileRoutesByFullPath {
   '/organization': typeof OrganizationRoute
   '/outreach': typeof OutreachRoute
   '/privacy': typeof PrivacyRoute
+  '/procurement': typeof ProcurementRoute
+  '/reception': typeof ReceptionRoute
   '/staff': typeof StaffRoute
   '/support': typeof SupportRoute
   '/tenant-access': typeof TenantAccessRoute
@@ -355,6 +376,7 @@ export interface FileRoutesByTo {
   '/content': typeof ContentRouteWithChildren
   '/crawler-intelligence': typeof CrawlerIntelligenceRoute
   '/crm': typeof CrmRoute
+  '/delete-account': typeof DeleteAccountRoute
   '/events': typeof EventsRoute
   '/facilities': typeof FacilitiesRoute
   '/leads-intelligence': typeof LeadsIntelligenceRoute
@@ -365,6 +387,8 @@ export interface FileRoutesByTo {
   '/organization': typeof OrganizationRoute
   '/outreach': typeof OutreachRoute
   '/privacy': typeof PrivacyRoute
+  '/procurement': typeof ProcurementRoute
+  '/reception': typeof ReceptionRoute
   '/staff': typeof StaffRoute
   '/support': typeof SupportRoute
   '/tenant-access': typeof TenantAccessRoute
@@ -405,6 +429,7 @@ export interface FileRoutesById {
   '/content': typeof ContentRouteWithChildren
   '/crawler-intelligence': typeof CrawlerIntelligenceRoute
   '/crm': typeof CrmRoute
+  '/delete-account': typeof DeleteAccountRoute
   '/events': typeof EventsRoute
   '/facilities': typeof FacilitiesRoute
   '/leads-intelligence': typeof LeadsIntelligenceRoute
@@ -415,6 +440,8 @@ export interface FileRoutesById {
   '/organization': typeof OrganizationRoute
   '/outreach': typeof OutreachRoute
   '/privacy': typeof PrivacyRoute
+  '/procurement': typeof ProcurementRoute
+  '/reception': typeof ReceptionRoute
   '/staff': typeof StaffRoute
   '/support': typeof SupportRoute
   '/tenant-access': typeof TenantAccessRoute
@@ -456,6 +483,7 @@ export interface FileRouteTypes {
     | '/content'
     | '/crawler-intelligence'
     | '/crm'
+    | '/delete-account'
     | '/events'
     | '/facilities'
     | '/leads-intelligence'
@@ -466,6 +494,8 @@ export interface FileRouteTypes {
     | '/organization'
     | '/outreach'
     | '/privacy'
+    | '/procurement'
+    | '/reception'
     | '/staff'
     | '/support'
     | '/tenant-access'
@@ -505,6 +535,7 @@ export interface FileRouteTypes {
     | '/content'
     | '/crawler-intelligence'
     | '/crm'
+    | '/delete-account'
     | '/events'
     | '/facilities'
     | '/leads-intelligence'
@@ -515,6 +546,8 @@ export interface FileRouteTypes {
     | '/organization'
     | '/outreach'
     | '/privacy'
+    | '/procurement'
+    | '/reception'
     | '/staff'
     | '/support'
     | '/tenant-access'
@@ -554,6 +587,7 @@ export interface FileRouteTypes {
     | '/content'
     | '/crawler-intelligence'
     | '/crm'
+    | '/delete-account'
     | '/events'
     | '/facilities'
     | '/leads-intelligence'
@@ -564,6 +598,8 @@ export interface FileRouteTypes {
     | '/organization'
     | '/outreach'
     | '/privacy'
+    | '/procurement'
+    | '/reception'
     | '/staff'
     | '/support'
     | '/tenant-access'
@@ -604,6 +640,7 @@ export interface RootRouteChildren {
   ContentRoute: typeof ContentRouteWithChildren
   CrawlerIntelligenceRoute: typeof CrawlerIntelligenceRoute
   CrmRoute: typeof CrmRoute
+  DeleteAccountRoute: typeof DeleteAccountRoute
   EventsRoute: typeof EventsRoute
   FacilitiesRoute: typeof FacilitiesRoute
   LeadsIntelligenceRoute: typeof LeadsIntelligenceRoute
@@ -614,6 +651,8 @@ export interface RootRouteChildren {
   OrganizationRoute: typeof OrganizationRoute
   OutreachRoute: typeof OutreachRoute
   PrivacyRoute: typeof PrivacyRoute
+  ProcurementRoute: typeof ProcurementRoute
+  ReceptionRoute: typeof ReceptionRoute
   StaffRoute: typeof StaffRoute
   SupportRoute: typeof SupportRoute
   TenantAccessRoute: typeof TenantAccessRoute
@@ -712,6 +751,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StaffRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reception': {
+      id: '/reception'
+      path: '/reception'
+      fullPath: '/reception'
+      preLoaderRoute: typeof ReceptionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/procurement': {
+      id: '/procurement'
+      path: '/procurement'
+      fullPath: '/procurement'
+      preLoaderRoute: typeof ProcurementRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/privacy': {
       id: '/privacy'
       path: '/privacy'
@@ -780,6 +833,13 @@ declare module '@tanstack/react-router' {
       path: '/events'
       fullPath: '/events'
       preLoaderRoute: typeof EventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/delete-account': {
+      id: '/delete-account'
+      path: '/delete-account'
+      fullPath: '/delete-account'
+      preLoaderRoute: typeof DeleteAccountRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/crm': {
@@ -998,6 +1058,7 @@ const rootRouteChildren: RootRouteChildren = {
   ContentRoute: ContentRouteWithChildren,
   CrawlerIntelligenceRoute: CrawlerIntelligenceRoute,
   CrmRoute: CrmRoute,
+  DeleteAccountRoute: DeleteAccountRoute,
   EventsRoute: EventsRoute,
   FacilitiesRoute: FacilitiesRoute,
   LeadsIntelligenceRoute: LeadsIntelligenceRoute,
@@ -1008,6 +1069,8 @@ const rootRouteChildren: RootRouteChildren = {
   OrganizationRoute: OrganizationRoute,
   OutreachRoute: OutreachRoute,
   PrivacyRoute: PrivacyRoute,
+  ProcurementRoute: ProcurementRoute,
+  ReceptionRoute: ReceptionRoute,
   StaffRoute: StaffRoute,
   SupportRoute: SupportRoute,
   TenantAccessRoute: TenantAccessRoute,

@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { PageHeader, StatCard } from "@/components/PageHeader";
 import { WorkspaceLoadingScreen } from "@/components/WorkspaceLoadingScreen";
@@ -80,6 +80,7 @@ export const Route = createFileRoute("/")({
 
 function Dashboard() {
   const { role, showCommunity, canSeeRevenue, canSeeInvoiceStatus } = useRole();
+  const navigate = useNavigate();
   const live = branches.filter((b) => b.status === "live");
   const planned = branches.filter((b) => b.status === "planned");
   const totalRevenue = live.reduce((s, b) => s + b.revenue, 0);
@@ -106,6 +107,12 @@ function Dashboard() {
     greeting: "Good morning",
   });
   const [tenantInvoiceRows, setTenantInvoiceRows] = useState<Invoice[]>([]);
+  useEffect(() => {
+    if (role.id === "procurement") {
+      void navigate({ to: "/procurement", search: { view: "dashboard" }, replace: true });
+    }
+  }, [navigate, role.id]);
+
   useEffect(() => {
     const currentDate = new Date();
     const dateLabel = new Intl.DateTimeFormat("en", {
@@ -145,6 +152,7 @@ function Dashboard() {
   const nextEvent = events.find((event) => event.branch === tenantAccount?.branch);
   const lastInvoice = tenantInvoices[0];
 
+  if (role.id === "procurement") return <WorkspaceLoadingScreen />;
   if (isOrganizationDashboard) {
     return <OrganizationOverview greetingState={greetingState} firstName={firstName} />;
   }

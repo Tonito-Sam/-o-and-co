@@ -14,6 +14,7 @@ import { useRole } from "@/lib/role-context";
 import { getSupabaseClient } from "@/lib/supabase";
 import { OrganizationSupportView } from "@/components/tenant/OrganizationViews";
 import { toast } from "sonner";
+import { hasBranchManagerPrivileges } from "@/lib/mock";
 
 export const Route = createFileRoute("/support")({
   head: () => ({ meta: [{ title: "Support — WorkspaceOS" }] }),
@@ -76,7 +77,7 @@ function OperationsSupport() {
   const [bulkUpdating, setBulkUpdating] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const branchScope = role.id === "branch-manager" ? (role.branchIds ?? []).join(",") : "all";
+  const branchScope = hasBranchManagerPrivileges(role.id) ? (role.branchIds ?? []).join(",") : "all";
 
   const loadTickets = useCallback(async () => {
     const branchIds = branchScope === "all" ? null : branchScope ? branchScope.split(",") : [];

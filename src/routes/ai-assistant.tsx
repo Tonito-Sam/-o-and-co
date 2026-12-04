@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { useRole } from "@/lib/role-context";
 import { getSupabaseClient } from "@/lib/supabase";
+import { hasAssignedRole, hasBranchManagerPrivileges } from "@/lib/mock";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
@@ -75,12 +76,12 @@ const salesManagerSuggestions = [
   { icon: AlertTriangle, label: "Tenant churn risk", text: "Which tenants are at risk of churn?" },
 ];
 
-const assistantRoles = new Set(["group-ceo", "branch-manager", "sales-manager", "crm-manager"]);
+const assistantRoles = new Set(["group-ceo", "branch-manager", "community-manager", "sales-manager", "crm-manager"]);
 
 export function WorkspaceAssistantWidget() {
   const { role } = useRole();
   const [open, setOpen] = useState(false);
-  if (!assistantRoles.has(role.id)) return null;
+  if (!assistantRoles.has(role.id) && !hasAssignedRole(role, "crm-manager")) return null;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -154,16 +155,17 @@ function previousQuarterRange(now: Date) {
 
 export function AI({ embedded = false }: { embedded?: boolean } = {}) {
   const { role, canSeeRevenue, canSeeInvoiceStatus } = useRole();
+  const isSalesRole = hasAssignedRole(role, "sales-manager", "crm-manager");
   const suggestions =
-    role.id === "branch-manager"
+    hasBranchManagerPrivileges(role.id)
       ? branchManagerSuggestions
-      : ["sales-manager", "crm-manager"].includes(role.id)
+      : isSalesRole
         ? salesManagerSuggestions
         : ceoSuggestions;
   const promptPlaceholder =
-    role.id === "branch-manager"
+    hasBranchManagerPrivileges(role.id)
       ? "Ask about your branch's spaces, tenants, or performance…"
-      : ["sales-manager", "crm-manager"].includes(role.id)
+      : isSalesRole
         ? "Ask about CRM pipeline, branch performance, or tenant signals…"
         : "Ask about group performance, occupancy, risk, or revenue…";
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
@@ -190,7 +192,7 @@ export function AI({ embedded = false }: { embedded?: boolean } = {}) {
     if (branchResult.error) throw new Error(branchResult.error.message);
 
     let branches = (branchResult.data ?? []) as BranchRecord[];
-    if (role.id === "branch-manager") {
+    if (hasBranchManagerPrivileges(role.id)) {
       const branchIds = role.branchIds ?? [];
       branches = branches.filter((branch) =>
         branchIds.length
@@ -595,7 +597,7 @@ export function AI({ embedded = false }: { embedded?: boolean } = {}) {
           <p className="mt-0.5 text-xs text-muted-foreground">
             {role.id === "group-ceo"
               ? "Group portfolio insights"
-              : role.id === "branch-manager"
+              : hasBranchManagerPrivileges(role.id)
                 ? `${role.branch ?? "Branch"} operations insights`
                 : "Sales and CRM insights"}
           </p>
@@ -625,7 +627,7 @@ export function AI({ embedded = false }: { embedded?: boolean } = {}) {
                 <p className="mt-1 text-sm text-muted-foreground">
                   {role.id === "group-ceo"
                     ? "Review live group-wide performance, portfolio risks, and CRM pipeline across every branch."
-                    : role.id === "branch-manager"
+                    : hasBranchManagerPrivileges(role.id)
                       ? `Ask about live operations, occupancy, and tenant health for ${role.branch ?? "your assigned branch"}.`
                       : "Review live sales pipeline, branch performance, and tenant signals across the group."}
                 </p>

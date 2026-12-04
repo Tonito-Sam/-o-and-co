@@ -84,6 +84,7 @@ export async function loadLiveFinanceSnapshot(): Promise<LiveFinanceSnapshot> {
       supabase
         .from("tenants")
         .select("id,branch_id,mrr_zar")
+        .eq("status", "active")
         .order("id")
         .range(from, to),
     ),

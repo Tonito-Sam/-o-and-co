@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarDays, FileText, ReceiptText, RefreshCw } from "lucide-react";
+import { CalendarDays, FileText, Plus, ReceiptText, RefreshCw, Trash2 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { PageHeader, StatCard } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
+import { BrandLogo } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,6 +23,10 @@ import { toast } from "sonner";
 
 type RelatedBranch = { name: string } | { name: string }[] | null;
 type RoomRelation = { name: string; kind: string } | { name: string; kind: string }[] | null;
+type LeadRelation =
+  | { company_name: string | null; contact_name: string | null; contact_email: string | null; contact_phone: string | null }
+  | { company_name: string | null; contact_name: string | null; contact_email: string | null; contact_phone: string | null }[]
+  | null;
 type FacilitySpaceRelation =
   { name: string; category: string; capacity: number | null; area_sqm: number | null } |
   { name: string; category: string; capacity: number | null; area_sqm: number | null }[] |
@@ -43,6 +48,7 @@ type BookingRow = {
   guests: number | null;
   branches: RelatedBranch;
   rooms: RoomRelation;
+  leads: LeadRelation;
   facility_spaces: FacilitySpaceRelation;
   source: "room";
 };
@@ -97,12 +103,40 @@ type OperationBooking = {
   overage_amount_zar: number;
   event_quote_amount_zar: number | null;
   union_station_request_id: string | null;
+  client_company: string | null;
+  contact_name: string | null;
+  contact_email: string | null;
+  contact_phone: string | null;
 };
+
+type QuoteLineItem = {
+  id: string;
+  item: string;
+  description: string;
+  quantity: string;
+  rate: string;
+  discount: string;
+  serviceFee: string;
+};
+
+const VAT_RATE = 0.15;
+
+const newQuoteLine = (item = "", description = "", quantity = "1"): QuoteLineItem => ({
+  id: crypto.randomUUID(),
+  item,
+  description,
+  quantity,
+  rate: "",
+  discount: "0",
+  serviceFee: "0",
+});
 
 const relationName = (relation: RelatedBranch | RoomRelation) =>
   Array.isArray(relation) ? relation[0]?.name : relation?.name;
 const relationKind = (relation: RoomRelation) =>
   Array.isArray(relation) ? relation[0]?.kind : relation?.kind;
+const relationLead = (relation: LeadRelation) =>
+  Array.isArray(relation) ? relation[0] : relation;
 const relationSpace = (relation: FacilitySpaceRelation) =>
   Array.isArray(relation) ? relation[0] : relation;
 
@@ -118,7 +152,10 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [quoteBooking, setQuoteBooking] = useState<OperationBooking | null>(null);
+  const [invoicePreviewBooking, setInvoicePreviewBooking] = useState<OperationBooking | null>(null);
   const [quoteAmount, setQuoteAmount] = useState("");
+  const [quoteRecipientAddress, setQuoteRecipientAddress] = useState("");
+  const [quoteItems, setQuoteItems] = useState<QuoteLineItem[]>([]);
   const [quoteNotes, setQuoteNotes] = useState("");
   const [savingAction, setSavingAction] = useState(false);
   const [includedHours, setIncludedHours] = useState("3");
@@ -139,6 +176,48 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
     "crm-manager",
     "sales-manager",
   ].includes(role.id);
+  const pricedItems = quoteItems.map((item) => {
+    const quantity = Number(item.quantity) || 0;
+    const rate = Number(item.rate) || 0;
+    const discountRate = Number(item.discount) || 0;
+    const serviceFeeRate = Number(item.serviceFee) || 0;
+    const subtotal = Math.round(quantity * rate);
+    const discountAmount = Math.round(subtotal * discountRate / 100);
+    const serviceFeeAmount = Math.round(quantity * serviceFeeRate);
+    return { ...item, subtotal, discountAmount, serviceFeeAmount, amount: subtotal - discountAmount };
+  });
+  const quoteSubtotal = pricedItems.reduce((sum, item) => sum + item.subtotal, 0);
+  const quoteDiscount = pricedItems.reduce((sum, item) => sum + item.discountAmount, 0);
+  const quoteServiceFees = pricedItems.reduce((sum, item) => sum + item.serviceFeeAmount, 0);
+  const quoteTaxableAmount = quoteSubtotal - quoteDiscount + quoteServiceFees;
+  const quoteVat = Math.round(quoteTaxableAmount * VAT_RATE);
+  const quoteTotal = quoteTaxableAmount + quoteVat;
+
+  const updateQuoteItem = (id: string, field: keyof Omit<QuoteLineItem, "id">, value: string) => {
+    setQuoteItems((items) => items.map((item) => item.id === id ? { ...item, [field]: value } : item));
+  };
+
+  const openQuote = (booking: OperationBooking) => {
+    setQuoteBooking(booking);
+    setQuoteAmount("");
+    setQuoteRecipientAddress("");
+    setQuoteNotes("");
+    if (booking.request_status === "pending_review") {
+      const start = new Date(booking.starts_at);
+      const end = new Date(booking.ends_at);
+      const description = [
+        booking.space_name,
+        start.toLocaleDateString("en-ZA"),
+        `${start.toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })}–${end.toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })}`,
+        booking.guests === null ? null : `${booking.guests} people`,
+        booking.facility_space_capacity === null ? null : `Capacity ${booking.facility_space_capacity}`,
+        booking.facility_space_area_sqm === null ? null : `${booking.facility_space_area_sqm} m²`,
+      ].filter(Boolean).join(" · ");
+      setQuoteItems([newQuoteLine("Space hire", description)]);
+    } else {
+      setQuoteItems([]);
+    }
+  };
 
   const loadBookings = useCallback(async () => {
     const branchIds = branchScope === "all" ? null : branchScope ? branchScope.split(",") : [];
@@ -152,7 +231,7 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
     let roomQuery = supabase
       .from("bookings")
       .select(
-        "id,branch_id,room_id,facility_space_id,starts_at,ends_at,status,space_name,request_reference,request_status,invoice_reference,quote_amount_zar,guests,branches(name),rooms(name,kind),facility_spaces(name,category,capacity,area_sqm)",
+        "id,branch_id,room_id,facility_space_id,starts_at,ends_at,status,space_name,request_reference,request_status,invoice_reference,quote_amount_zar,guests,branches(name),rooms(name,kind),leads(company_name,contact_name,contact_email,contact_phone),facility_spaces(name,category,capacity,area_sqm)",
       )
       .order("starts_at", { ascending: false })
       .limit(500);
@@ -215,6 +294,7 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
       (booking): OperationBooking => {
         const venueRequest = unionStationRequestsByBooking.get(booking.id);
         const roomKind = relationKind(booking.rooms);
+        const lead = relationLead(booking.leads);
         const facilitySpace = relationSpace(booking.facility_spaces);
         const isTourRequest = booking.space_name?.startsWith("Tour · ") ?? false;
         const venueQuoteAvailable = venueRequest
@@ -259,6 +339,10 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
           overage_amount_zar: 0,
           event_quote_amount_zar: null,
           union_station_request_id: venueRequest?.id ?? null,
+          client_company: lead?.company_name ?? null,
+          contact_name: lead?.contact_name ?? null,
+          contact_email: lead?.contact_email ?? null,
+          contact_phone: lead?.contact_phone ?? null,
         };
       },
     );
@@ -306,6 +390,10 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
           overage_amount_zar: booking.overage_amount_zar,
           event_quote_amount_zar: booking.event_quote_amount_zar,
           union_station_request_id: null,
+          client_company: null,
+          contact_name: null,
+          contact_email: null,
+          contact_phone: null,
         };
       },
     );
@@ -323,16 +411,50 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
   const saveQuote = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!quoteBooking) return;
-    const amount = Number(quoteAmount);
-    const minimumQuote = quoteBooking.facility_space_id ? 0 : 1;
+    const isOneOffRequest = quoteBooking.request_status === "pending_review";
+    const amount = isOneOffRequest ? quoteTotal : Number(quoteAmount);
+    const minimumQuote = quoteBooking.facility_space_id && !isOneOffRequest ? 0 : 1;
     if (!Number.isInteger(amount) || amount < minimumQuote || amount > 10_000_000) {
-      toast.error(`Enter a whole-number quote between R${minimumQuote} and R10,000,000.`);
+      toast.error(isOneOffRequest
+        ? "Add line-item rates for a total between R1 and R10,000,000."
+        : `Enter a whole-number quote between R${minimumQuote} and R10,000,000.`);
+      return;
+    }
+    if (isOneOffRequest && !quoteRecipientAddress.trim()) {
+      toast.error("Add the visitor's billing address to the quotation.");
+      return;
+    }
+    const quoteBreakdown = isOneOffRequest
+      ? [
+          `OFFICE & CO | SPACE QUOTATION ${quoteBooking.request_reference ?? quoteBooking.id}`,
+          `Prepared for: ${[
+            quoteBooking.client_company,
+            quoteBooking.contact_name,
+            quoteBooking.contact_email,
+          ].filter(Boolean).join(" · ") || "Visitor details not recorded"}`,
+          `Billing address: ${quoteRecipientAddress.trim()}`,
+          `Branch: ${quoteBooking.branch_name}`,
+          `Space: ${quoteBooking.space_name}`,
+          `Booking: ${new Date(quoteBooking.starts_at).toLocaleDateString("en-ZA")} · ${new Date(quoteBooking.starts_at).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })}-${new Date(quoteBooking.ends_at).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })} · ${quoteBooking.guests ?? "Not recorded"} people`,
+          `Capacity: ${quoteBooking.facility_space_capacity ?? "Not recorded"} · Size: ${quoteBooking.facility_space_area_sqm === null ? "Not recorded" : `${quoteBooking.facility_space_area_sqm} m²`}`,
+          "Items | Description | Qty | Rate / unit (ZAR) | Discount (%) | Service fee / unit (ZAR) | Amount (ZAR)",
+          ...pricedItems.map((item) => `${item.item} | ${item.description} | ${item.quantity} | ${item.rate} | ${item.discount}% | ${item.serviceFee} | ${item.amount}`),
+          `Subtotal: ${quoteSubtotal}`,
+          `Discount: -${quoteDiscount}`,
+          `Service fees: ${quoteServiceFees}`,
+          `VAT (${VAT_RATE * 100}%): ${quoteVat}`,
+          `Total: ${amount}`,
+          quoteNotes.trim() ? `Terms / notes: ${quoteNotes.trim()}` : "",
+        ].filter(Boolean).join("\n")
+      : quoteNotes.trim() || null;
+    if (isOneOffRequest && quoteBreakdown && quoteBreakdown.length > 2000) {
+      toast.error("Shorten the quote descriptions or notes so the quotation can be saved.");
       return;
     }
     const supabase = getSupabaseClient();
     if (!supabase) return;
     setSavingAction(true);
-    if (quoteBooking.facility_space_id && quoteBooking.facility_space_category !== "meeting_room") {
+    if (!isOneOffRequest && quoteBooking.facility_space_id && quoteBooking.facility_space_category !== "meeting_room") {
       const { error: eventQuoteError } = await supabase.rpc("quote_facility_event_booking", {
         p_booking_id: quoteBooking.id,
         p_amount_zar: amount,
@@ -356,6 +478,8 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
       );
       setQuoteBooking(null);
       setQuoteAmount("");
+      setQuoteRecipientAddress("");
+      setQuoteItems([]);
       setQuoteNotes("");
       toast.success("Event-space quote sent to the tenant for approval.");
       return;
@@ -363,7 +487,7 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
     const { data: emailToken, error: quoteError } = await supabase.rpc("submit_one_off_booking_quote", {
       p_booking_id: quoteBooking.id,
       p_quote_amount_zar: amount,
-      p_quote_notes: quoteNotes.trim() || null,
+      p_quote_notes: quoteBreakdown,
     });
     setSavingAction(false);
     if (quoteError) {
@@ -386,9 +510,11 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
     );
     setQuoteBooking(null);
     setQuoteAmount("");
+    setQuoteRecipientAddress("");
+    setQuoteItems([]);
     setQuoteNotes("");
     if (quoteEmailSent) {
-      toast.success("Quote saved and emailed to Finance for invoicing.");
+      toast.success("Space quote saved and emailed to the contact and Finance.");
     } else {
       toast.warning("Quote saved, but its Finance email needs attention.");
     }
@@ -401,11 +527,18 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
     const { data, error: invoiceError } = await supabase.rpc("issue_one_off_booking_invoice", {
       p_booking_id: booking.id,
     });
-    setSavingAction(false);
     if (invoiceError) {
+      if (invoiceError.message === "This request is no longer awaiting invoicing.") {
+        await loadBookings();
+        setSavingAction(false);
+        toast.error("This request is no longer awaiting invoicing. Its latest status has been loaded.");
+        return;
+      }
+      setSavingAction(false);
       toast.error(`Could not issue invoice: ${invoiceError.message}`);
       return;
     }
+    setSavingAction(false);
     const result = data as { invoice_reference?: string; email_token?: string };
     let invoiceEmailSent = false;
     setBookings((current) =>
@@ -426,6 +559,7 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
       });
       invoiceEmailSent = !deliveryError && delivery?.failed === 0 && delivery?.sent > 0;
     }
+    setInvoicePreviewBooking(null);
     if (invoiceEmailSent) {
       toast.success(`Invoice ${result.invoice_reference ?? "issued"} and sent to the client.`);
     } else {
@@ -766,11 +900,7 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => {
-                                setQuoteBooking(booking);
-                                setQuoteAmount("");
-                                setQuoteNotes("");
-                              }}
+                              onClick={() => openQuote(booking)}
                             >
                               Quote
                             </Button>
@@ -805,11 +935,7 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => {
-                              setQuoteBooking(booking);
-                              setQuoteAmount("");
-                              setQuoteNotes("");
-                            }}
+                            onClick={() => openQuote(booking)}
                           >
                             <FileText className="mr-1.5 size-4" />
                             Quote
@@ -817,7 +943,7 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
                         ) : booking.request_status === "quoted" ? (
                           <Button
                             size="sm"
-                            onClick={() => void issueInvoice(booking)}
+                            onClick={() => setInvoicePreviewBooking(booking)}
                             disabled={savingAction}
                           >
                             <ReceiptText className="mr-1.5 size-4" />
@@ -836,10 +962,12 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
         )}
       </section>
       <Dialog open={quoteBooking !== null} onOpenChange={(open) => !open && setQuoteBooking(null)}>
-        <DialogContent>
+        <DialogContent className={quoteBooking?.request_status === "pending_review" ? "max-h-[92vh] max-w-6xl overflow-y-auto" : ""}>
           <DialogHeader>
             <DialogTitle>
-              {quoteBooking?.facility_space_id &&
+              {quoteBooking?.request_status === "pending_review"
+                ? "Prepare space quotation"
+                : quoteBooking?.facility_space_id &&
               quoteBooking.facility_space_category !== "meeting_room"
                 ? "Quote event-space booking"
                 : "Prepare booking quote"}
@@ -850,43 +978,247 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={(event) => void saveQuote(event)} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="booking-quote-amount">Quote amount (ZAR)</Label>
-              <Input
-                id="booking-quote-amount"
-                type="number"
-                min={quoteBooking?.facility_space_id ? "0" : "1"}
-                max="10000000"
-                step="1"
-                required
-                value={quoteAmount}
-                onChange={(event) => setQuoteAmount(event.target.value)}
-              />
-            </div>
-            {!quoteBooking?.facility_space_id ? (
-              <div className="space-y-2">
-                <Label htmlFor="booking-quote-notes">Quote notes</Label>
-                <Textarea
-                  id="booking-quote-notes"
-                  maxLength={2000}
-                  value={quoteNotes}
-                  onChange={(event) => setQuoteNotes(event.target.value)}
-                />
-              </div>
-            ) : null}
+            {quoteBooking?.request_status === "pending_review" ? (
+              <section className="space-y-5 border bg-background p-4 sm:p-6">
+                <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
+                  <div className="flex items-center gap-3">
+                    <BrandLogo className="size-12 rounded-md bg-primary p-1.5 object-contain" />
+                    <div>
+                      <div className="font-display text-lg font-semibold">Office &amp; Co</div>
+                      <div className="text-xs text-muted-foreground">{quoteBooking.branch_name}</div>
+                    </div>
+                  </div>
+                  <div className="text-left sm:text-right">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-brand">Quotation</div>
+                    <div className="mt-1 text-sm font-semibold">{quoteBooking.request_reference}</div>
+                    <div className="text-xs text-muted-foreground">Prepared {new Date().toLocaleDateString("en-ZA")}</div>
+                  </div>
+                </header>
+
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Prepared for</div>
+                    <div className="text-sm font-semibold">{quoteBooking.client_company || "Visitor"}</div>
+                    <div className="text-sm">{quoteBooking.contact_name || "Contact name not recorded"}</div>
+                    <div className="text-sm text-muted-foreground">{quoteBooking.contact_email || "Email not recorded"}</div>
+                    <div className="text-sm text-muted-foreground">{quoteBooking.contact_phone || "Phone not recorded"}</div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="space-quote-address">Visitor / billing address</Label>
+                    <Textarea
+                      id="space-quote-address"
+                      rows={3}
+                      maxLength={250}
+                      required
+                      placeholder="Street address, suburb, city, postal code"
+                      value={quoteRecipientAddress}
+                      onChange={(event) => setQuoteRecipientAddress(event.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-2 border-y py-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                  <div><span className="font-medium">Space:</span> {quoteBooking.space_name}</div>
+                  <div><span className="font-medium">Date:</span> {new Date(quoteBooking.starts_at).toLocaleDateString("en-ZA")}</div>
+                  <div><span className="font-medium">Time:</span> {new Date(quoteBooking.starts_at).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })}–{new Date(quoteBooking.ends_at).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })}</div>
+                  <div><span className="font-medium">People:</span> {quoteBooking.guests ?? "Not recorded"}</div>
+                  <div><span className="font-medium">Capacity:</span> {quoteBooking.facility_space_capacity ?? "Not recorded"}</div>
+                  <div><span className="font-medium">Area:</span> {quoteBooking.facility_space_area_sqm === null ? "Not recorded" : `${quoteBooking.facility_space_area_sqm} m²`}</div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold">Items and pricing</h3>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setQuoteItems((items) => [...items, newQuoteLine()])}>
+                      <Plus className="mr-1 size-4" />Add item
+                    </Button>
+                  </div>
+                  <div className="overflow-x-auto rounded-md border">
+                    <table className="w-full min-w-[1020px] border-collapse text-sm">
+                      <thead className="bg-muted/70 text-left text-xs">
+                        <tr>
+                          <th className="border-b px-2 py-2">Item</th>
+                          <th className="border-b px-2 py-2">Description</th>
+                          <th className="border-b px-2 py-2 text-right">Qty</th>
+                          <th className="border-b px-2 py-2 text-right">Rate / unit (ZAR)</th>
+                          <th className="border-b px-2 py-2 text-right">Discount %</th>
+                          <th className="border-b px-2 py-2 text-right">Service fee / unit (ZAR)</th>
+                          <th className="border-b px-2 py-2 text-right">Amount</th>
+                          <th className="w-10 border-b px-2 py-2"><span className="sr-only">Remove item</span></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pricedItems.map((item) => (
+                          <tr key={item.id}>
+                            <td className="border-b p-1.5"><Input aria-label="Item" className="h-8 min-w-28" maxLength={80} required value={item.item} onChange={(event) => updateQuoteItem(item.id, "item", event.target.value)} /></td>
+                            <td className="border-b p-1.5"><Input aria-label="Description" className="h-8 min-w-40" maxLength={140} required value={item.description} onChange={(event) => updateQuoteItem(item.id, "description", event.target.value)} /></td>
+                            <td className="border-b p-1.5"><Input aria-label="Quantity" className="h-8 w-20 text-right tabular-nums" type="number" min="1" step="1" required value={item.quantity} onChange={(event) => updateQuoteItem(item.id, "quantity", event.target.value)} /></td>
+                            <td className="border-b p-1.5"><Input aria-label="Rate in ZAR" className="h-8 w-28 text-right tabular-nums" type="number" min="0" max="10000000" step="1" required value={item.rate} onChange={(event) => updateQuoteItem(item.id, "rate", event.target.value)} /></td>
+                            <td className="border-b p-1.5"><Input aria-label="Discount percent" className="h-8 w-24 text-right tabular-nums" type="number" min="0" max="100" step="0.01" required value={item.discount} onChange={(event) => updateQuoteItem(item.id, "discount", event.target.value)} /></td>
+                            <td className="border-b p-1.5"><Input aria-label="Service fee per unit in ZAR" className="h-8 w-32 text-right tabular-nums" type="number" min="0" max="10000000" step="1" required value={item.serviceFee} onChange={(event) => updateQuoteItem(item.id, "serviceFee", event.target.value)} /></td>
+                            <td className="border-b px-2 py-1.5 text-right font-medium tabular-nums">{formatZAR(item.amount)}</td>
+                            <td className="border-b p-1.5 text-center">
+                              <Button type="button" size="icon" variant="ghost" aria-label={`Remove ${item.item || "line item"}`} disabled={quoteItems.length === 1} onClick={() => setQuoteItems((items) => items.filter((entry) => entry.id !== item.id))}>
+                                <Trash2 className="size-4" />
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="ml-auto grid max-w-sm gap-1 border-t pt-3 text-sm">
+                    <div className="flex justify-between"><span>Subtotal</span><span className="tabular-nums">{formatZAR(quoteSubtotal)}</span></div>
+                    <div className="flex justify-between text-muted-foreground"><span>Discount</span><span className="tabular-nums">−{formatZAR(quoteDiscount)}</span></div>
+                    <div className="flex justify-between"><span>Service fees</span><span className="tabular-nums">{formatZAR(quoteServiceFees)}</span></div>
+                    <div className="flex justify-between"><span>VAT ({VAT_RATE * 100}%)</span><span className="tabular-nums">{formatZAR(quoteVat)}</span></div>
+                    <div className="flex justify-between border-t pt-2 text-base font-semibold"><span>Quote total (ZAR)</span><span className="tabular-nums">{formatZAR(quoteTotal)}</span></div>
+                  </div>
+                </div>
+
+                <div className="grid gap-4 border-t pt-4 md:grid-cols-2">
+                  <div className="space-y-1.5 text-xs text-muted-foreground">
+                    <div className="font-semibold uppercase tracking-wide text-foreground">Office &amp; Co · {quoteBooking.branch_name}</div>
+                    <p>Pricing and availability are subject to final review and written confirmation.</p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="space-quote-notes">Quote terms / notes</Label>
+                    <Textarea id="space-quote-notes" rows={3} maxLength={1000} value={quoteNotes} onChange={(event) => setQuoteNotes(event.target.value)} placeholder="Validity period, payment terms, or additional details" />
+                  </div>
+                </div>
+              </section>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="booking-quote-amount">Quote amount (ZAR)</Label>
+                  <Input
+                    id="booking-quote-amount"
+                    type="number"
+                    min={quoteBooking?.facility_space_id ? "0" : "1"}
+                    max="10000000"
+                    step="1"
+                    required
+                    value={quoteAmount}
+                    onChange={(event) => setQuoteAmount(event.target.value)}
+                  />
+                </div>
+                {!quoteBooking?.facility_space_id ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="booking-quote-notes">Quote notes</Label>
+                    <Textarea
+                      id="booking-quote-notes"
+                      maxLength={2000}
+                      value={quoteNotes}
+                      onChange={(event) => setQuoteNotes(event.target.value)}
+                    />
+                  </div>
+                ) : null}
+              </>
+            )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setQuoteBooking(null)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={savingAction}>
+              <Button
+                type="submit"
+                disabled={savingAction || (quoteBooking?.request_status === "pending_review" && (quoteTotal < 1 || quoteTotal > 10_000_000))}
+              >
                 {savingAction
                   ? "Saving…"
-                  : quoteBooking?.facility_space_id
+                  : quoteBooking?.request_status === "pending_review"
+                    ? `Save quote · ${formatZAR(quoteTotal)}`
+                    : quoteBooking?.facility_space_id
                     ? "Send quote"
                     : "Save quote"}
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={invoicePreviewBooking !== null}
+        onOpenChange={(open) => !open && !savingAction && setInvoicePreviewBooking(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Preview invoice before issuing</DialogTitle>
+            <DialogDescription>
+              Review the customer, booking, amount, and due date. No invoice or email is created
+              until you confirm.
+            </DialogDescription>
+          </DialogHeader>
+          {invoicePreviewBooking && (
+            <div className="space-y-4 rounded-md border bg-muted/20 p-4 text-sm">
+              <div>
+                <p className="font-semibold">
+                  {invoicePreviewBooking.client_company || "Visitor"}
+                </p>
+                <p>{invoicePreviewBooking.contact_name || "Contact name not recorded"}</p>
+                <p className="text-muted-foreground">
+                  {invoicePreviewBooking.contact_email || "Email not recorded"}
+                </p>
+              </div>
+              <div className="grid gap-2 border-y py-3 sm:grid-cols-2">
+                <p><span className="font-medium">Request:</span> {invoicePreviewBooking.request_reference}</p>
+                <p><span className="font-medium">Branch:</span> {invoicePreviewBooking.branch_name}</p>
+                <p><span className="font-medium">Space:</span> {invoicePreviewBooking.space_name}</p>
+                <p>
+                  <span className="font-medium">Date:</span>{" "}
+                  {new Date(invoicePreviewBooking.starts_at).toLocaleDateString("en-ZA")}
+                </p>
+                <p>
+                  <span className="font-medium">Time:</span>{" "}
+                  {new Date(invoicePreviewBooking.starts_at).toLocaleTimeString("en-ZA", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                  {" – "}
+                  {new Date(invoicePreviewBooking.ends_at).toLocaleTimeString("en-ZA", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </p>
+                <p><span className="font-medium">People:</span> {invoicePreviewBooking.guests ?? "Not recorded"}</p>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">Due date · 7 days after issue</span>
+                <span>
+                  {new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString("en-ZA")}
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t pt-3 text-base font-semibold">
+                <span>Invoice total</span>
+                <span>{formatZAR(invoicePreviewBooking.quote_amount_zar ?? 0)}</span>
+              </div>
+              {invoicePreviewBooking.quote_amount_zar === null ||
+              invoicePreviewBooking.quote_amount_zar < 1 ? (
+                <p role="alert" className="text-sm text-destructive">
+                  This request has no valid quote amount and cannot be invoiced.
+                </p>
+              ) : null}
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setInvoicePreviewBooking(null)}
+              disabled={savingAction}
+            >
+              Back
+            </Button>
+            <Button
+              type="button"
+              onClick={() => invoicePreviewBooking && void issueInvoice(invoicePreviewBooking)}
+              disabled={
+                savingAction ||
+                invoicePreviewBooking?.request_status !== "quoted" ||
+                (invoicePreviewBooking.quote_amount_zar ?? 0) < 1
+              }
+            >
+              {savingAction ? "Issuing…" : "Confirm and issue invoice"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

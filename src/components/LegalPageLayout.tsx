@@ -21,6 +21,9 @@ export function LegalPageLayout({
             <span className="font-display font-semibold">Office &amp; Co</span>
           </a>
           <nav aria-label="Legal pages" className="flex gap-4 text-sm">
+            <a href="/delete-account" className="text-muted-foreground hover:text-foreground">
+              Delete account
+            </a>
             <a href="/terms" className="text-muted-foreground hover:text-foreground">
               Terms
             </a>

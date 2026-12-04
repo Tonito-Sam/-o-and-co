@@ -58,6 +58,11 @@ function invoiceEmailContent(payload: InvoicePayload) {
   const issuedDate = String(payload.issued_at ?? "");
   const metadata = payload.metadata ?? {};
   const items = Array.isArray(metadata.items) ? metadata.items : [];
+  const purchaserName = metadata.kind === "cafe" ? String(metadata.purchaser_name ?? "") : "";
+  const purchaserEmail = metadata.kind === "cafe" ? String(metadata.purchaser_email ?? "") : "";
+  const purchaserRow = purchaserName
+    ? `<tr><td style="padding:6px 16px 6px 0;color:#667085">Charged by</td><td style="padding:6px 0">${escapeHtml(purchaserName)}${purchaserEmail ? ` · ${escapeHtml(purchaserEmail)}` : ""}</td></tr>`
+    : "";
   const itemRows = items.map((item) => {
     const row = item && typeof item === "object" ? item as Record<string, unknown> : {};
     const quantity = Number(row.qty ?? row.quantity ?? 1);
@@ -71,13 +76,14 @@ function invoiceEmailContent(payload: InvoicePayload) {
   const subject = `Office & Co invoice ${reference}`;
   const heading = `Invoice ${reference}`;
   const intro = `An invoice has been issued to ${customer}.`;
-  const html = `<div style="font-family:Arial,sans-serif;max-width:620px;margin:0 auto;color:#202733;line-height:1.55"><h2 style="font-size:22px">${escapeHtml(heading)}</h2><p>${escapeHtml(intro)}</p><table style="border-collapse:collapse;margin:20px 0"><tr><td style="padding:6px 16px 6px 0;color:#667085">Amount due</td><td style="padding:6px 0;font-weight:700">${escapeHtml(amount)}</td></tr><tr><td style="padding:6px 16px 6px 0;color:#667085">Due date</td><td style="padding:6px 0;font-weight:600">${escapeHtml(dueDate)}</td></tr>${issuedDate ? `<tr><td style="padding:6px 16px 6px 0;color:#667085">Issued</td><td style="padding:6px 0">${escapeHtml(issuedDate)}</td></tr>` : ""}</table>${itemsTable}<p>View your invoice and account details in <a href="https://app.officeandco.co.za/billing">WorkspaceOS Billing</a>.</p><p style="color:#667085;font-size:13px">Office &amp; Co</p></div>`;
+  const html = `<div style="font-family:Arial,sans-serif;max-width:620px;margin:0 auto;color:#202733;line-height:1.55"><h2 style="font-size:22px">${escapeHtml(heading)}</h2><p>${escapeHtml(intro)}</p><table style="border-collapse:collapse;margin:20px 0"><tr><td style="padding:6px 16px 6px 0;color:#667085">Amount due</td><td style="padding:6px 0;font-weight:700">${escapeHtml(amount)}</td></tr><tr><td style="padding:6px 16px 6px 0;color:#667085">Due date</td><td style="padding:6px 0;font-weight:600">${escapeHtml(dueDate)}</td></tr>${issuedDate ? `<tr><td style="padding:6px 16px 6px 0;color:#667085">Issued</td><td style="padding:6px 0">${escapeHtml(issuedDate)}</td></tr>` : ""}${purchaserRow}</table>${itemsTable}<p>View your invoice and account details in <a href="https://app.officeandco.co.za/billing">WorkspaceOS Billing</a>.</p><p style="color:#667085;font-size:13px">Office &amp; Co</p></div>`;
   const text = [
     heading,
     intro,
     `Amount due: ${amount}`,
     `Due date: ${dueDate}`,
     issuedDate ? `Issued: ${issuedDate}` : "",
+    purchaserName ? `Charged by: ${purchaserName}${purchaserEmail ? ` · ${purchaserEmail}` : ""}` : "",
     ...items.flatMap((item) => {
       const row = item && typeof item === "object" ? item as Record<string, unknown> : {};
       return [`${String(row.name ?? row.description ?? "Item")} × ${Number(row.qty ?? row.quantity ?? 1)}: ${formatZar(Number(row.price ?? row.price_zar ?? 0) * Number(row.qty ?? row.quantity ?? 1))}`];
@@ -140,8 +146,7 @@ Deno.serve(async (request) => {
     .select("id,invoice_id,recipient_email,payload,attempts")
     .eq("invoice_id", invoiceId)
     .or(`status.in.(pending,failed),and(status.eq.sending,updated_at.lt.${staleSendingCutoff})`)
-    .order("created_at", { ascending: true })
-    .limit(10);
+    .order("created_at", { ascending: true });
   if (queryError) return json({ error: "Could not load invoice email deliveries." }, 500);
 
   let sent = 0;

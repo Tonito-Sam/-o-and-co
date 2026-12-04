@@ -196,7 +196,8 @@ function PrivacyPolicy() {
           administrators may control some account information for their organization.
         </p>
         <p>
-          You can request account deletion from the Account page while signed in, or contact us at{" "}
+          You can request account deletion from the Account page while signed in, follow our{" "}
+          <a href="/delete-account">public account deletion instructions</a>, or contact us at{" "}
           <a href="mailto:info@officeandco.co.za">info@officeandco.co.za</a>. Account deletion is
           reviewed before processing. We may retain or de-identify records where required by law,
           needed for billing or disputes, or necessary to preserve other users’ or organizations’

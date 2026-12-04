@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { LoaderCircle, Mail, MessageSquare, RotateCcw, Save, ChevronRight, User, Building2, Calendar, FileText, ArrowRight, CheckCircle2, AlertCircle, RefreshCw } from "lucide-react";
 import { useRole } from "@/lib/role-context";
+import { hasAssignedRole } from "@/lib/mock";
 import { getSupabaseClient } from "@/lib/supabase";
 import { toast } from "sonner";
 import { SalesAnalyticsDashboard } from "@/components/SalesAnalyticsDashboard";
@@ -836,7 +837,7 @@ function CRM() {
             )}
           </div>
             </main>
-            {["crm-manager", "sales-manager", "group-admin", "group-ceo"].includes(role.id) && (
+            {hasAssignedRole(role, "crm-manager", "sales-manager", "group-admin", "group-ceo") && (
               <aside className="min-w-0 xl:sticky xl:top-4">
                 <RecentOutreachActivity />
               </aside>

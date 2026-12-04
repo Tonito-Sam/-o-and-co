@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useRole } from "@/lib/role-context";
+import { hasAssignedRole } from "@/lib/mock";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   AlertCircle,
@@ -194,7 +195,7 @@ function EmptyState({
 
 function LeadsIntelligence() {
   const { role } = useRole();
-  const canView = ["group-ceo", "sales-manager", "crm-manager"].includes(role.id);
+  const canView = hasAssignedRole(role, "group-ceo", "sales-manager", "crm-manager");
   const [prospects, setProspects] = useState<Prospect[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);

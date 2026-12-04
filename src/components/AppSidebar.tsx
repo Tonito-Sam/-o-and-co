@@ -16,6 +16,7 @@ import {
   LifeBuoy,
   BarChart3,
   MessageSquare,
+  BellRing,
   Landmark,
   Mail,
   Settings,
@@ -37,6 +38,7 @@ import {
 } from "@/components/ui/sidebar";
 import { BrandLogo } from "@/components/BrandLogo";
 import { useRole } from "@/lib/role-context";
+import { hasAssignedRole, hasBranchManagerPrivileges } from "@/lib/mock";
 
 type NavItem = { title: string; url: string; icon: LucideIcon };
 type NavGroup = { label: string; items: NavItem[] };
@@ -70,6 +72,7 @@ const nav: NavGroup[] = [
     items: [
       { title: "Facilities", url: "/facilities", icon: DoorOpen },
       { title: "Bookings", url: "/bookings", icon: CalendarRange },
+      { title: "Reception", url: "/reception", icon: UserRound },
       { title: "Union Station", url: "/union-station", icon: Landmark },
       { title: "Union Station Admin", url: "/union-station-admin", icon: BarChart3 },
     ],
@@ -181,6 +184,54 @@ const cafeManagerNav = nav.map((group) =>
     : group,
 );
 
+const receptionistNav: NavGroup[] = [
+  {
+    label: "Reception",
+    items: [
+      { title: "Dashboard", url: "/reception?view=dashboard", icon: LayoutDashboard },
+      { title: "Visitors", url: "/reception?view=visitors", icon: UserRound },
+      { title: "Bookings & availability", url: "/reception?view=bookings", icon: CalendarRange },
+    ],
+  },
+  {
+    label: "Branch",
+    items: [
+      { title: "Tenants", url: "/tenants", icon: Building2 },
+      { title: "Facilities", url: "/facilities", icon: DoorOpen },
+      { title: "Support", url: "/support", icon: LifeBuoy },
+    ],
+  },
+  {
+    label: "Workspace",
+    items: [
+      { title: "Messages", url: "/messaging", icon: MessageSquare },
+      { title: "Notifications", url: "/notifications", icon: BellRing },
+    ],
+  },
+];
+
+const procurementNav: NavGroup[] = [
+  {
+    label: "Procurement",
+    items: [
+      { title: "Dashboard", url: "/procurement?view=dashboard", icon: LayoutDashboard },
+      { title: "Suppliers", url: "/procurement?view=suppliers", icon: Building2 },
+      { title: "Purchase Requests", url: "/procurement?view=requests", icon: ClipboardList },
+      { title: "Supplier Quotes", url: "/procurement?view=quotes", icon: Wallet },
+      { title: "Purchase Orders", url: "/procurement?view=orders", icon: ShoppingBag },
+      { title: "Receiving & Inventory", url: "/procurement?view=receiving", icon: DoorOpen },
+      { title: "Spend Reports", url: "/procurement?view=reports", icon: BarChart3 },
+    ],
+  },
+  {
+    label: "Workspace",
+    items: [
+      { title: "Messages", url: "/messaging", icon: MessageSquare },
+      { title: "Notifications", url: "/notifications", icon: BellRing },
+    ],
+  },
+];
+
 const superadminNav: NavGroup[] = [
   {
     label: "Executive",
@@ -194,6 +245,10 @@ const superadminNav: NavGroup[] = [
     ],
   },
   {
+    label: "Operations",
+    items: [{ title: "Reception", url: "/reception", icon: UserRound }],
+  },
+  {
     label: "Platform",
     items: [
       { title: "Messages", url: "/messaging", icon: MessageSquare },
@@ -203,19 +258,38 @@ const superadminNav: NavGroup[] = [
   },
 ];
 
+const superadminWithCrmNav: NavGroup[] = [
+  ...superadminNav,
+  ...nav.filter((group) => ["Prospect Intelligence", "Revenue"].includes(group.label)),
+];
+
 export function AppSidebar() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const search = useRouterState({ select: (s) => s.location.search });
   const { role, canAccessUrl } = useRole();
-  const isActive = (item: NavItem) => item.url === "/" ? pathname === "/" : pathname.startsWith(item.url);
+  const isActive = (item: NavItem) => {
+    const [itemPath, queryString] = item.url.split("?");
+    if (itemPath === "/" ? pathname !== "/" : !pathname.startsWith(itemPath)) return false;
+    const currentView = typeof search.view === "string" ? search.view : "";
+    if (!queryString) return !currentView || itemPath !== pathname;
+    const requestedView = new URLSearchParams(queryString).get("view");
+    return requestedView ? requestedView === currentView : true;
+  };
   const revenueGroupLabel = role.id === "tenant-admin" ? "Invoice" : "Revenue";
   const sidebarGroups =
     role.id === "superadmin"
-      ? superadminNav
+      ? hasAssignedRole(role, "crm-manager")
+        ? superadminWithCrmNav
+        : superadminNav
       : role.id === "group-ceo"
       ? groupCeoNav
+      : role.id === "branch-receptionist"
+        ? receptionistNav
+        : hasAssignedRole(role, "procurement")
+          ? procurementNav
       : role.id === "sales-manager"
         ? salesManagerNav
-        : role.id === "branch-manager"
+        : hasBranchManagerPrivileges(role.id)
           ? branchManagerNav
             : role.id === "cafe-manager"
               ? cafeManagerNav

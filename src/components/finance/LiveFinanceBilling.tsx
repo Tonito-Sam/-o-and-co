@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useRole } from "@/lib/role-context";
 import { getSupabaseClient } from "@/lib/supabase";
 import { loadLiveFinanceSnapshot, type LiveFinanceSnapshot, type LiveInvoiceRow } from "@/lib/finance-data";
+import { hasBranchManagerPrivileges, type RoleId } from "@/lib/mock";
 
 const formatZAR = (amount: number) =>
   new Intl.NumberFormat("en-ZA", {
@@ -69,10 +70,10 @@ export function LiveFinanceBilling() {
   const [error, setError] = useState("");
   const [bookingWorkflowUnavailable, setBookingWorkflowUnavailable] = useState(false);
 
-  const loadBillingData = useCallback(async (currentRoleId: string) => {
+  const loadBillingData = useCallback(async (currentRoleId: RoleId) => {
     setLoading(true);
     try {
-      if (currentRoleId === "branch-manager") {
+      if (hasBranchManagerPrivileges(currentRoleId)) {
         const supabase = getSupabaseClient();
         if (!supabase) throw new Error("Workspace data is not configured.");
         const { data, error: invoiceError } = await supabase
@@ -111,24 +112,25 @@ export function LiveFinanceBilling() {
   }, [loadBillingData, role.id]);
 
   const totals = snapshot?.totals;
-  const invoices = role.id === "branch-manager" ? branchInvoices : snapshot?.invoices ?? [];
+  const isBranchManager = hasBranchManagerPrivileges(role.id);
+  const invoices = isBranchManager ? branchInvoices : snapshot?.invoices ?? [];
 
   return (
     <div className="mx-auto max-w-350 space-y-6">
       <PageHeader
-        eyebrow={role.id === "branch-manager" ? `${role.branch ?? "Branch"} · Billing` : "Billing, Finance & Payments"}
-        title={canSeeRevenue ? "Revenue & Invoices" : role.id === "branch-manager" ? "Branch invoices" : "Invoices & Status"}
+        eyebrow={isBranchManager ? `${role.branch ?? "Branch"} · Billing` : "Billing, Finance & Payments"}
+        title={canSeeRevenue ? "Revenue & Invoices" : isBranchManager ? "Branch invoices" : "Invoices & Status"}
         description={
           canSeeRevenue
             ? "Live financial performance and invoice records from the connected workspace database."
-            : role.id === "branch-manager"
+            : isBranchManager
               ? "Invoices for your assigned branch. Prepare quotes and issue booking invoices from branch bookings."
               : `Invoice status for ${role.tenant ?? "your account"}.`
         }
         actions={
-          canSeeRevenue || role.id === "branch-manager" ? (
+          canSeeRevenue || isBranchManager ? (
             <div className="flex items-center gap-2">
-              {role.id === "branch-manager" ? (
+              {isBranchManager ? (
                 <Button asChild size="sm">
                   <Link to="/bookings">Manage booking invoices</Link>
                 </Button>

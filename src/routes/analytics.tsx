@@ -11,7 +11,7 @@ export const Route = createFileRoute("/analytics")({
 
 function Analytics() {
   const { role } = useRole();
-  if (["superadmin", "group-admin", "group-ceo", "finance", "branch-manager"].includes(role.id)) {
+  if (["superadmin", "group-admin", "group-ceo", "finance", "branch-manager", "community-manager"].includes(role.id)) {
     return <FinancialAnalyticsDashboard role={role} />;
   }
   if (["crm-manager", "sales-manager", "rosebank-sales"].includes(role.id)) {

@@ -127,7 +127,8 @@ function Terms() {
         <h2>8. Privacy and account deletion</h2>
         <p>
           Our <a href="/privacy">Privacy Policy</a> explains how personal information is handled.
-          You may request account deletion from your Account page or by contacting{" "}
+          You may request account deletion from your Account page, follow our{" "}
+          <a href="/delete-account">public account deletion instructions</a>, or contact{" "}
           <a href="mailto:info@officeandco.co.za">info@officeandco.co.za</a>. Deletion requests are
           reviewed before processing. We may retain or de-identify information that must be kept for
           legal, accounting, security, dispute-resolution, or other users’ and organizations’

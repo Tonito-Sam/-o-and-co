@@ -10,6 +10,7 @@ import {
   LoaderCircle,
   MapPin,
   ShoppingBag,
+  UserRound,
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -592,6 +593,8 @@ export function OrganizationBookingsView() {
   }, [branchId]);
 
   const selectedResource = resources.find((resource) => resource.id === selectedResourceId) ?? null;
+  const selectedAvailabilityResourceId = selectedResource?.id ?? "";
+  const selectedAvailabilityResourceType = selectedResource?.type;
   const quantityValue = Math.max(1, Number.parseInt(quantity, 10) || 1);
   const durationHours =
     startsAt && endsAt
@@ -617,16 +620,17 @@ export function OrganizationBookingsView() {
   const requestedStart = new Date(startsAt);
   const requestedDurationMs = new Date(endsAt).getTime() - requestedStart.getTime();
   const isFacilityBooking = selectedResource?.type === "facility_space";
+  const isSchedulableResource = isFacilityBooking || selectedResource?.type === "room";
   const isRoomAllowanceBooking = selectedResource?.bookingMode === "room_allowance";
   const selectedSlotUnavailable =
-    isFacilityBooking &&
+    isSchedulableResource &&
     availabilitySlots.some(
       (slot) =>
         new Date(slot.starts_at).getTime() < new Date(endsAt).getTime() &&
         new Date(slot.ends_at).getTime() > requestedStart.getTime(),
     );
   let nextAvailableStart: Date | null = requestedStart;
-  if (isFacilityBooking && selectedSlotUnavailable && requestedDurationMs > 0) {
+  if (isSchedulableResource && selectedSlotUnavailable && requestedDurationMs > 0) {
     for (const slot of [...availabilitySlots].sort((a, b) =>
       a.starts_at.localeCompare(b.starts_at),
     )) {
@@ -697,7 +701,12 @@ export function OrganizationBookingsView() {
   }, [isRoomAllowanceBooking, organizationId, startsAt]);
 
   useEffect(() => {
-    if (selectedResource?.type !== "facility_space" || !startsAt) {
+    if (
+      !selectedAvailabilityResourceId ||
+      (selectedAvailabilityResourceType !== "facility_space" &&
+        selectedAvailabilityResourceType !== "room") ||
+      !startsAt
+    ) {
       setAvailabilitySlots([]);
       setAvailabilityLoading(false);
       setAvailabilityError("");
@@ -715,13 +724,19 @@ export function OrganizationBookingsView() {
       setAvailabilityLoading(false);
       return;
     }
-    void Promise.resolve(
-      supabase.rpc("get_facility_space_availability", {
-        p_space_id: selectedResource.id,
-        p_from: dayStart.toISOString(),
-        p_to: nextDay.toISOString(),
-      }),
-    )
+    const availabilityRequest =
+      selectedAvailabilityResourceType === "facility_space"
+        ? supabase.rpc("get_facility_space_availability", {
+            p_space_id: selectedAvailabilityResourceId,
+            p_from: dayStart.toISOString(),
+            p_to: nextDay.toISOString(),
+          })
+        : supabase.rpc("get_room_availability", {
+            p_room_id: selectedAvailabilityResourceId,
+            p_from: dayStart.toISOString(),
+            p_to: nextDay.toISOString(),
+          });
+    void Promise.resolve(availabilityRequest)
       .then(({ data, error: availabilityError }) => {
         if (!active) return;
         if (availabilityError) {
@@ -744,7 +759,7 @@ export function OrganizationBookingsView() {
     return () => {
       active = false;
     };
-  }, [selectedResource?.id, selectedResource?.type, startsAt]);
+  }, [selectedAvailabilityResourceId, selectedAvailabilityResourceType, startsAt]);
 
   const submitBooking = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -830,6 +845,16 @@ export function OrganizationBookingsView() {
     if (requestError) {
       toast.error(requestError.message);
       return;
+    }
+    if (selectedResource.type === "room") {
+      setAvailabilitySlots((current) => [
+        ...current,
+        {
+          starts_at: new Date(startsAt).toISOString(),
+          ends_at: new Date(endsAt).toISOString(),
+          status: "requested",
+        },
+      ]);
     }
     sessionStorage.removeItem("woos.booking-selection");
     const invoice = data as { invoice_id: string; reference: string; amount_zar: number };
@@ -1050,7 +1075,7 @@ export function OrganizationBookingsView() {
                   />
                 </div>
               </div>
-              {isFacilityBooking ? (
+              {isSchedulableResource ? (
                 <div className="rounded-md border p-3">
                   {availabilityError ? (
                     <p role="alert" className="mb-2 text-sm text-destructive">
@@ -1073,7 +1098,7 @@ export function OrganizationBookingsView() {
                     </Badge>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Requested and confirmed bookings hold their time slot.
+                    Pending and confirmed bookings hold their time slot.
                   </p>
                   {availabilitySlots.length ? (
                     <ul className="mt-3 space-y-1">
@@ -1095,7 +1120,7 @@ export function OrganizationBookingsView() {
                           </span>
                           <span className="capitalize text-muted-foreground">
                             {slot.status === "requested"
-                              ? "Awaiting approval"
+                              ? "Awaiting confirmation"
                               : slot.status === "quoted"
                                 ? "Quote awaiting acceptance"
                                 : "Booked"}
@@ -1151,7 +1176,7 @@ export function OrganizationBookingsView() {
                   submitting ||
                   !resources.length ||
                   (isRoomAllowanceBooking && (usageLoading || Boolean(usageError))) ||
-                  (isFacilityBooking &&
+                  (isSchedulableResource &&
                     (availabilityLoading || Boolean(availabilityError) || selectedSlotUnavailable))
                 }
                 className="w-full"
@@ -1558,6 +1583,16 @@ export function OrganizationBillingView() {
               typeof invoice.metadata?.checkout_url === "string"
                 ? invoice.metadata.checkout_url
                 : null;
+            const purchaserName =
+              invoice.metadata?.kind === "cafe" &&
+              typeof invoice.metadata.purchaser_name === "string"
+                ? invoice.metadata.purchaser_name
+                : null;
+            const purchaserEmail =
+              invoice.metadata?.kind === "cafe" &&
+              typeof invoice.metadata.purchaser_email === "string"
+                ? invoice.metadata.purchaser_email
+                : null;
             return (
               <div
                 key={invoice.id}
@@ -1568,6 +1603,13 @@ export function OrganizationBillingView() {
                   <p className="mt-1 text-xs text-muted-foreground">
                     Issued {invoice.issued_at} · Due {invoice.due_at}
                   </p>
+                  {purchaserName && (
+                    <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <UserRound className="size-3.5 shrink-0" />
+                      Café charge by {purchaserName}
+                      {purchaserEmail ? ` · ${purchaserEmail}` : ""}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="text-sm font-semibold">{formatZAR(invoice.amount_zar)}</span>
