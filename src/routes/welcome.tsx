@@ -564,10 +564,11 @@ function Locations({ onOpenTour, onOpenBooking }: {
             Locations
           </div>
           <h2 className="font-display text-3xl md:text-4xl font-semibold tracking-tight">
-            Two Johannesburg branches. One membership.
+            Choose your office location: Kyalami or Rosebank.
           </h2>
           <p className="mt-3 text-muted-foreground">
-            Each branch has its own offices and character. Take the virtual tour or book a visit.
+            Each branch has its own dedicated offices and workspaces. Choose the location where
+            you want to base your team.
           </p>
         </div>
 
