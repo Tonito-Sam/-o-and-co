@@ -56,7 +56,14 @@ function emailContent(row: OutboxRow) {
     ["Guests", guests],
   ];
   if (row.event === "request_received" && data.request_type) {
-    detailRows.push(["Request type", data.request_type === "tour" ? "Guided tour" : "Space request"]);
+    detailRows.push([
+      "Request type",
+      data.request_type === "tour"
+        ? "Guided tour"
+        : data.request_type === "lease"
+          ? "Office lease enquiry"
+          : "Space booking",
+    ]);
     detailRows.push([
       "Seats / desks",
       data.capacity == null ? "Not recorded" : `${Number(data.capacity)} people`,

@@ -30,7 +30,7 @@ import {
 import { HeroVideoTreatment } from "@/components/welcome/HeroVideoTreatment";
 import welcomeSoundtrack from "../../../welcomemedia/soundtracks/Aylex - Daydreams (freetouse.com).mp3";
 
-type BookingTab = "tour" | "space";
+type BookingTab = "tour" | "space" | "lease";
 
 type MobileHomeProps = {
   onOpenTour: (id: Tour["id"]) => void;
@@ -47,7 +47,7 @@ const mobileFAQs = [
   },
   {
     question: "How do I check availability and pricing?",
-    answer: "Send a space request and the team will confirm current availability, pricing and terms.",
+    answer: "Book a boardroom or day office, or enquire about offices currently available for lease.",
   },
   {
     question: "Can I enquire about Union Station?",
@@ -138,7 +138,7 @@ export function MobileHome({
   }, []);
 
   return (
-    <div className="pb-24 md:hidden">
+    <div className="pb-36 md:hidden">
       <header
         aria-hidden={!scrollHeaderVisible}
         className={`fixed inset-x-0 top-0 z-50 border-b bg-background/95 text-foreground shadow-sm backdrop-blur-xl transition duration-300 md:hidden ${
@@ -474,16 +474,23 @@ export function MobileHome({
           id="mobile-book"
           className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-xl"
         >
-          <div className="mx-auto flex max-w-xl gap-2">
-            <Button className="min-h-11 flex-1" onClick={() => openBooking("Kyalami", "tour")}>
+          <div className="mx-auto grid max-w-xl grid-cols-3 gap-2">
+            <Button className="min-h-11 px-2 text-xs" onClick={() => openBooking("Kyalami", "tour")}>
               Book a tour
             </Button>
             <Button
               variant="outline"
-              className="min-h-11 flex-1"
+              className="min-h-11 px-2 text-xs"
               onClick={() => openBooking("Kyalami", "space")}
             >
-              Request a space
+              Book a space
+            </Button>
+            <Button
+              variant="outline"
+              className="min-h-11 px-2 text-xs"
+              onClick={() => openBooking("Kyalami", "lease")}
+            >
+              Lease office space
             </Button>
           </div>
         </div>

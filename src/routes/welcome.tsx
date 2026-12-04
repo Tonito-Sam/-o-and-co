@@ -105,7 +105,7 @@ const oneHourAfter = (time: string) => {
   return `${String(Math.floor(totalMinutes / 60) % 24).padStart(2, "0")}:${String(totalMinutes % 60).padStart(2, "0")}`;
 };
 
-type BookingTab = "tour" | "space";
+type BookingTab = "tour" | "space" | "lease";
 
 /* ------------------------------------------------------------------ */
 /* ROOT                                                               */
@@ -168,7 +168,7 @@ function Welcome() {
         sectionClassName="hidden md:block"
       />
       <div className="hidden md:block">
-        <FinalCTA onOpenBooking={() => openBookingRequest("Kyalami", "tour")} />
+        <FinalCTA onOpenBooking={(tab) => openBookingRequest("Kyalami", tab)} />
         <Footer />
       </div>
       <MobileHome
@@ -608,7 +608,10 @@ function Locations({ onOpenTour, onOpenBooking }: {
                       Book a visit <ArrowRight className="size-3.5 ml-1" />
                     </Button>
                     <Button size="sm" variant="outline" onClick={() => onOpenBooking(b.name, "space")}>
-                      Request a space
+                      Book a space
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => onOpenBooking(b.name, "lease")}>
+                      Lease office space
                     </Button>
                   </div>
                 </div>
@@ -738,7 +741,7 @@ function FAQ() {
     },
     {
       q: "How do I check availability and pricing?",
-      a: "Send an enquiry from the Request a Space tab. The team will confirm current availability, pricing and terms for the space you need.",
+      a: "Book a boardroom or day office, or enquire about an office available for lease. The branch team will confirm availability, pricing and terms.",
     },
     {
       q: "Can I enquire about Union Station for an event?",
@@ -775,7 +778,7 @@ function FAQ() {
 }
 
 /* ------------------------------------------------------------------ */
-/* BOOKING — split into "Book a tour" vs "Request a space"            */
+/* BOOKING — tours, day bookings, and office leases                    */
 /* ------------------------------------------------------------------ */
 function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, initialTab, sectionClassName = "" }: {
   open: boolean;
@@ -812,6 +815,7 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
   const [spaceCompany, setSpaceCompany] = useState("");
   const [spaceBranch, setSpaceBranch] = useState(initialBranch);
   const [spaceId, setSpaceId] = useState("");
+  const [spaceKind, setSpaceKind] = useState<"boardroom" | "day_office" | null>(null);
   const [spaceGuests, setSpaceGuests] = useState("1");
   const [spaceDate, setSpaceDate] = useState(tomorrowDate);
   const [spaceStart, setSpaceStart] = useState("09:00");
@@ -833,6 +837,7 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
     if (!open) return;
     setTourBranch(initialBranch);
     setSpaceBranch(initialBranch);
+    setSpaceKind(null);
     setActiveTab(initialTab);
   }, [open, initialBranch, initialTab]);
 
@@ -879,7 +884,21 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
     [publicSpaces, tourBranch],
   );
   const requestSpaces = useMemo(
-    () => publicSpaces.filter((space) => space.can_request && space.branch_name === spaceBranch),
+    () => publicSpaces.filter((space) =>
+      space.can_request &&
+      space.status === "shared" &&
+      space.branch_name === spaceBranch &&
+      (spaceKind === "boardroom"
+        ? space.category === "meeting_room"
+        : spaceKind === "day_office" && space.category === "office")),
+    [publicSpaces, spaceBranch, spaceKind],
+  );
+  const leaseSpaces = useMemo(
+    () => publicSpaces.filter((space) =>
+      space.can_request &&
+      space.status === "vacant" &&
+      space.category === "office" &&
+      space.branch_name === spaceBranch),
     [publicSpaces, spaceBranch],
   );
   const tourBranches = useMemo(
@@ -887,11 +906,26 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
     [publicSpaces],
   );
   const requestBranches = useMemo(
-    () => Array.from(new Set(publicSpaces.filter((space) => space.can_request).map((space) => space.branch_name))),
+    () => Array.from(new Set(publicSpaces
+      .filter((space) =>
+        space.can_request &&
+        space.status === "shared" &&
+        (spaceKind === "boardroom"
+          ? space.category === "meeting_room"
+          : spaceKind === "day_office" && space.category === "office"))
+      .map((space) => space.branch_name))),
+    [publicSpaces, spaceKind],
+  );
+  const leaseBranches = useMemo(
+    () => Array.from(new Set(publicSpaces
+      .filter((space) => space.can_request && space.status === "vacant" && space.category === "office")
+      .map((space) => space.branch_name))),
     [publicSpaces],
   );
+  const activeRequestBranches = activeTab === "lease" ? leaseBranches : requestBranches;
+  const activeRequestSpaces = activeTab === "lease" ? leaseSpaces : requestSpaces;
   const selectedTourSpace = tourSpaces.find((space) => space.id === tourSpaceId);
-  const selectedRequestSpace = requestSpaces.find((space) => space.id === spaceId);
+  const selectedRequestSpace = activeRequestSpaces.find((space) => space.id === spaceId);
   const selectedTourSpaceId = selectedTourSpace?.id ?? "";
   const selectedRequestSpaceId = selectedRequestSpace?.id ?? "";
   const tourAvailabilityKey = selectedTourSpace ? `${selectedTourSpace.id}:${tourDate}` : "";
@@ -902,6 +936,7 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
   const tourSlotUnavailable = tourAvailability.some(
     (slot) => Date.parse(slot.starts_at) < tourEndsAt && Date.parse(slot.ends_at) > tourStartsAt,
   );
+  const isLeaseRequest = activeTab === "lease";
   const isFullDayOfficeRequest = selectedRequestSpace?.category === "office";
   const requestStartTime = isFullDayOfficeRequest ? "00:00" : spaceStart;
   const requestEndTime = isFullDayOfficeRequest ? "23:59" : spaceEnd;
@@ -921,20 +956,20 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
     }
   }, [tourBranch, tourBranches]);
   useEffect(() => {
-    if (requestBranches.length > 0 && !requestBranches.includes(spaceBranch)) {
-      setSpaceBranch(requestBranches[0]);
+    if (activeRequestBranches.length > 0 && !activeRequestBranches.includes(spaceBranch)) {
+      setSpaceBranch(activeRequestBranches[0]);
     }
-  }, [requestBranches, spaceBranch]);
+  }, [activeRequestBranches, spaceBranch]);
   useEffect(() => {
     if (!tourSpaces.some((space) => space.id === tourSpaceId)) {
       setTourSpaceId(tourSpaces[0]?.id ?? "");
     }
   }, [tourSpaceId, tourSpaces]);
   useEffect(() => {
-    if (!requestSpaces.some((space) => space.id === spaceId)) {
-      setSpaceId(requestSpaces[0]?.id ?? "");
+    if (!activeRequestSpaces.some((space) => space.id === spaceId)) {
+      setSpaceId(activeRequestSpaces[0]?.id ?? "");
     }
-  }, [requestSpaces, spaceId]);
+  }, [activeRequestSpaces, spaceId]);
   useEffect(() => {
     const capacity = selectedTourSpace?.capacity;
     if (capacity === null || capacity === undefined) return;
@@ -957,7 +992,7 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
   }, [selectedRequestSpace?.capacity, spaceGuests]);
 
   useEffect(() => {
-    if (!open || activeTab !== "space" || !selectedRequestSpaceId || !spaceDate) {
+    if (!open || (activeTab !== "space" && activeTab !== "lease") || !selectedRequestSpaceId || !spaceDate) {
       setSpaceAvailability([]);
       setSpaceAvailabilityLoading(false);
       setSpaceAvailabilityError("");
@@ -1058,7 +1093,7 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
     phone: string;
     company: string;
     spaceId: string;
-    requestType: "tour" | "space";
+    requestType: "tour" | "space" | "lease";
     date: string;
     startTime: string;
     endTime: string;
@@ -1195,7 +1230,7 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
       phone: spacePhone,
       company: spaceCompany,
       spaceId: selectedRequestSpace.id,
-      requestType: "space",
+      requestType: isLeaseRequest ? "lease" : "space",
       date: spaceDate,
       startTime: requestStartTime,
       endTime: requestEndTime,
@@ -1215,36 +1250,50 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
       <section id="book" className={`${sectionClassName} border-b py-10 md:py-14`}>
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-5 px-4 sm:px-6">
           <div>
-            <h2 className="font-display text-2xl font-semibold">Book a visit or request a space</h2>
+            <h2 className="font-display text-2xl font-semibold">Book a visit or find your space</h2>
             <p className="mt-1 text-sm text-muted-foreground">Choose a branch and send your request to its team.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => onOpenBooking(initialBranch, "tour")}>Book a visit</Button>
-            <Button variant="outline" onClick={() => onOpenBooking(initialBranch, "space")}>Request a space</Button>
+            <Button variant="outline" onClick={() => onOpenBooking(initialBranch, "space")}>Book a space</Button>
+            <Button variant="outline" onClick={() => onOpenBooking(initialBranch, "lease")}>Lease office space</Button>
           </div>
         </div>
       </section>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="flex max-h-[92vh] w-[calc(100%-1rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:w-[calc(100%-2rem)]">
           <DialogHeader className="border-b px-5 py-4 pr-12 text-left sm:px-7">
-            <div className="text-[10px] font-medium uppercase tracking-[0.18em] text-brand">Office &amp; Co · {activeTab === "tour" ? "Visit" : "Space request"}</div>
+            <div className="text-[10px] font-medium uppercase tracking-[0.18em] text-brand">Office &amp; Co · {activeTab === "tour" ? "Visit" : activeTab === "lease" ? "Office lease enquiry" : "Space booking"}</div>
             <DialogTitle className="mt-1 font-display text-xl sm:text-2xl">
-              {activeTab === "tour" ? "Book a visit" : "Request a space"}
+              {activeTab === "tour" ? "Book a visit" : activeTab === "lease" ? "Lease office space" : "Book a space"}
             </DialogTitle>
             <DialogDescription>
               {activeTab === "tour"
                 ? "Choose a branch and preferred time for a guided visit. The branch team will confirm your request."
-                : "Choose a branch and share your requirements. The branch team will confirm availability and pricing."}
+                : activeTab === "lease"
+                  ? "Choose from offices currently available for lease. The branch team will confirm availability, pricing and terms."
+                  : "Choose a boardroom or day office, then select a branch and time."}
             </DialogDescription>
           </DialogHeader>
-          <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as BookingTab)} className="flex min-h-0 flex-1 flex-col">
+          <Tabs
+            value={activeTab}
+            onValueChange={(value) => {
+              const nextTab = value as BookingTab;
+              setActiveTab(nextTab);
+              if (nextTab === "space") setSpaceKind(null);
+            }}
+            className="flex min-h-0 flex-1 flex-col"
+          >
             <div className="border-b px-4 py-3 sm:px-7">
-              <TabsList className="grid grid-cols-2 w-full max-w-md">
-                <TabsTrigger value="tour" className="gap-1.5">
+              <TabsList className="grid grid-cols-3 w-full">
+                <TabsTrigger value="tour" className="gap-1.5 text-xs sm:text-sm">
                   <Play className="size-3.5" /> Book a tour
                 </TabsTrigger>
-                <TabsTrigger value="space" className="gap-1.5">
-                  <SquareStack className="size-3.5" /> Request a space
+                <TabsTrigger value="space" className="gap-1.5 text-xs sm:text-sm">
+                  <SquareStack className="size-3.5" /> Book a space
+                </TabsTrigger>
+                <TabsTrigger value="lease" className="gap-1.5 text-xs sm:text-sm">
+                  <Building2 className="size-3.5" /> Lease office
                 </TabsTrigger>
               </TabsList>
             </div>
@@ -1377,7 +1426,39 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
             </TabsContent>
 
             {/* ---- SPACE TAB ---- */}
-            <TabsContent value="space" className="mt-0 min-h-0 flex-1 overflow-y-auto p-5 sm:p-7">
+            <TabsContent value={activeTab === "lease" ? "lease" : "space"} className="mt-0 min-h-0 flex-1 overflow-y-auto p-5 sm:p-7">
+              {activeTab === "space" && !spaceKind ? (
+                <div>
+                  <h3 className="mb-1 font-medium">What type of space do you need?</h3>
+                  <p className="mb-4 text-sm text-muted-foreground">Choose a boardroom or a day office to see matching availability.</p>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => { setSpaceKind("boardroom"); setSpaceId(""); }}
+                      className="rounded-xl border p-5 text-left transition hover:border-brand hover:bg-brand/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Presentation className="mb-3 size-6 text-brand" />
+                      <span className="block font-semibold">Boardroom</span>
+                      <span className="mt-1 block text-sm text-muted-foreground">Book a boardroom or meeting room by the hour.</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setSpaceKind("day_office"); setSpaceId(""); }}
+                      className="rounded-xl border p-5 text-left transition hover:border-brand hover:bg-brand/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Building2 className="mb-3 size-6 text-brand" />
+                      <span className="block font-semibold">Day office</span>
+                      <span className="mt-1 block text-sm text-muted-foreground">Book a shared, bookable office for the day.</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+              {activeTab === "space" ? (
+                <Button type="button" variant="ghost" size="sm" className="mb-3 -ml-2" onClick={() => { setSpaceKind(null); setSpaceId(""); }}>
+                  <ChevronLeft className="mr-1 size-4" /> Choose another space type
+                </Button>
+              ) : null}
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1.5 block text-xs font-medium">Full name <span className="text-red-500">*</span></label>
@@ -1397,18 +1478,18 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                 </div>
                 <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-xs font-medium">Branch</label>
-                  <select value={spaceBranch} onChange={(e) => { setSpaceBranch(e.target.value); setSpaceId(""); }} disabled={spacesLoading || requestBranches.length === 0} className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm">
-                    {requestBranches.map((name) => {
+                  <select value={spaceBranch} onChange={(e) => { setSpaceBranch(e.target.value); setSpaceId(""); }} disabled={spacesLoading || activeRequestBranches.length === 0} className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm">
+                    {activeRequestBranches.map((name) => {
                       const branch = live.find((item) => item.name === name);
                       return <option key={name} value={name}>{name}{branch?.city ? ` — ${branch.city}` : ""}</option>;
                     })}
                   </select>
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="mb-1.5 block text-xs font-medium">Specific space</label>
-                  <select value={spaceId} onChange={(e) => setSpaceId(e.target.value)} disabled={spacesLoading || requestSpaces.length === 0} className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm">
+                  <label className="mb-1.5 block text-xs font-medium">{isLeaseRequest ? "Office available for lease" : spaceKind === "day_office" ? "Day office" : "Boardroom / meeting room"}</label>
+                  <select value={spaceId} onChange={(e) => setSpaceId(e.target.value)} disabled={spacesLoading || activeRequestSpaces.length === 0} className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm">
                     <option value="">{spacesLoading ? "Loading available spaces…" : "Select a space"}</option>
-                    {requestSpaces.map((space) => (
+                    {activeRequestSpaces.map((space) => (
                       <option key={space.id} value={space.id}>
                         {space.space_name} · {space.capacity === null ? "Capacity not recorded" : `${space.capacity} people`} · {space.area_sqm === null ? "Size not recorded" : `${space.area_sqm} m²`}
                       </option>
@@ -1420,13 +1501,17 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                     {selectedRequestSpace.space_name} · {selectedRequestSpace.capacity === null ? "Capacity not recorded" : `${selectedRequestSpace.capacity} people`} · {selectedRequestSpace.area_sqm === null ? "Size not recorded" : `${selectedRequestSpace.area_sqm} m²`}
                   </p>
                 ) : null}
-                {!spacesLoading && !spacesError && requestSpaces.length === 0 ? (
+                {!spacesLoading && !spacesError && activeRequestSpaces.length === 0 ? (
                   <p className="sm:col-span-2 text-sm text-muted-foreground">
-                    No spaces are listed for requests at this branch yet. Please contact the branch team.
+                    {isLeaseRequest
+                      ? "No offices are currently listed as available for lease at this branch."
+                      : spaceKind === "day_office"
+                        ? "No bookable day offices are listed for this branch yet."
+                        : "No bookable boardrooms or meeting rooms are listed for this branch yet."}
                   </p>
                 ) : null}
                 <div>
-                  <label className="mb-1.5 block text-xs font-medium">Date</label>
+                  <label className="mb-1.5 block text-xs font-medium">{isLeaseRequest ? "Preferred move-in date" : "Date"}</label>
                   <Input type="date" value={spaceDate} onChange={(e) => setSpaceDate(e.target.value)} className="bg-muted/30" />
                 </div>
                 <div>
@@ -1443,10 +1528,11 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                 </div>
                 {isFullDayOfficeRequest ? (
                   <div className="sm:col-span-2 rounded-md border bg-muted/20 p-3 text-sm">
-                    <p className="font-medium">Full-day private office request</p>
+                    <p className="font-medium">{isLeaseRequest ? "Office lease enquiry" : "Full-day day office request"}</p>
                     <p className="mt-1 text-muted-foreground">
-                      This office will be reserved for the whole selected date while the branch
-                      reviews your request.
+                      {isLeaseRequest
+                        ? "The team will confirm the office's availability and lease terms for your preferred move-in date."
+                        : "This office will be reserved for the whole selected date while the branch reviews your request."}
                     </p>
                   </div>
                 ) : (
@@ -1469,7 +1555,9 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                       </p>
                       <p className="mt-1 text-xs text-muted-foreground">
                         {isFullDayOfficeRequest
-                          ? "A full-day request is unavailable if any booking overlaps that date."
+                          ? isLeaseRequest
+                            ? "Existing requests or bookings on your preferred move-in date will be shown here."
+                            : "A full-day request is unavailable if any booking overlaps that date."
                           : "Requested, quoted, and confirmed bookings hold their time slots."}
                       </p>
                     </div>
@@ -1522,9 +1610,11 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                   }
                   className="gap-1.5 px-6 bg-brand hover:bg-brand/90 text-white"
                 >
-                  <CheckCircle2 className="size-4" /> Request this space
+                  <CheckCircle2 className="size-4" /> {isLeaseRequest ? "Send lease enquiry" : "Book this space"}
                 </Button>
               </div>
+                </>
+              )}
             </TabsContent>
           </Tabs>
         </DialogContent>
@@ -1571,7 +1661,7 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
 /* ------------------------------------------------------------------ */
 /* FINAL CTA                                                          */
 /* ------------------------------------------------------------------ */
-function FinalCTA({ onOpenBooking }: { onOpenBooking: () => void }) {
+function FinalCTA({ onOpenBooking }: { onOpenBooking: (tab: BookingTab) => void }) {
   return (
     <section className="py-16 md:py-24">
       <div className="mx-auto max-w-5xl px-4 sm:px-6">
@@ -1584,16 +1674,24 @@ function FinalCTA({ onOpenBooking }: { onOpenBooking: () => void }) {
             Take the virtual tour, then book a visit at Kyalami or Rosebank.
           </p>
           <div className="relative mt-7 flex flex-wrap justify-center gap-3">
-            <Button size="lg" variant="secondary" onClick={onOpenBooking}>
+            <Button size="lg" variant="secondary" onClick={() => onOpenBooking("tour")}>
               Book a tour
             </Button>
             <Button
               size="lg"
               variant="outline"
               className="bg-transparent text-white border-white/30 hover:bg-white/10 hover:text-white"
-              onClick={onOpenBooking}
+              onClick={() => onOpenBooking("space")}
             >
-              Request a space
+              Book a space
+            </Button>
+            <Button
+              size="lg"
+              variant="outline"
+              className="bg-transparent text-white border-white/30 hover:bg-white/10 hover:text-white"
+              onClick={() => onOpenBooking("lease")}
+            >
+              Lease office space
             </Button>
           </div>
         </div>
