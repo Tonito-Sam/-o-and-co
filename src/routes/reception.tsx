@@ -93,6 +93,14 @@ const dateTime = (value: string) =>
     timeStyle: "short",
   });
 
+const errorMessage = (cause: unknown, fallback: string) => {
+  if (cause instanceof Error) return cause.message;
+  if (cause !== null && typeof cause === "object" && "message" in cause && typeof cause.message === "string") {
+    return cause.message;
+  }
+  return fallback;
+};
+
 function createPassCredentials() {
   if (!globalThis.crypto?.getRandomValues) throw new Error("Secure random generation is unavailable in this browser.");
   const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
@@ -290,7 +298,7 @@ function Reception() {
         if (!data) throw new Error("This visitor pass is not active for today.");
         setPassDetails(data as VisitorPassDetails);
       } catch (cause) {
-        if (active) setPassLookupError(cause instanceof Error ? cause.message : "Could not look up this visitor pass.");
+        if (active) setPassLookupError(errorMessage(cause, "Could not look up this visitor pass."));
       }
     })();
     return () => {
@@ -355,7 +363,7 @@ function Reception() {
       }
     })().catch((cause: unknown) => {
       if (!active) return;
-      setError(cause instanceof Error ? cause.message : "Could not load reception branches.");
+      setError(errorMessage(cause, "Could not load reception branches."));
       setLoading(false);
     });
 
@@ -405,7 +413,7 @@ function Reception() {
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        setError(cause instanceof Error ? cause.message : "Could not load reception activity.");
+        setError(errorMessage(cause, "Could not load reception activity."));
         setLoading(false);
       });
     return () => {
