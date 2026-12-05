@@ -148,6 +148,7 @@ function isPublicRoute(pathname: string) {
     pathname.startsWith("/visitor-pass/") ||
     pathname.startsWith("/virtual-tour/") ||
     pathname === "/union-station" ||
+    pathname === "/union-station-events" ||
     pathname === "/tour-calendar" ||
     pathname === "/tour-request"
   );
