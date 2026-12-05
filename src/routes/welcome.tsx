@@ -709,6 +709,16 @@ function UnionStationFeature({ onOpenTour, onOpenBooking }: { onOpenTour: () => 
             <Button type="button" variant="secondary" className="gap-1.5" onClick={onOpenBooking}>
               Book Union Station <ArrowRight className="size-4" />
             </Button>
+            <Button
+              type="button"
+              asChild
+              variant="outline"
+              className="gap-1.5 border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white"
+            >
+              <Link to="/union-station-events">
+                Learn more <ChevronRight className="size-4" />
+              </Link>
+            </Button>
           </div>
         </div>
         <div className="relative">

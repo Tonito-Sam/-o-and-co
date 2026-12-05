@@ -413,15 +413,21 @@ export function MobileHome({
                 className="min-h-11"
                 onClick={() => onOpenTour("union-station")}
               >
-                Explore the venue <ArrowRight className="size-4" />
+                Virtual tour <ArrowRight className="size-4" />
               </Button>
               <button
                 type="button"
                 onClick={onOpenUnionBooking}
                 className="min-h-11 text-sm font-medium text-white underline underline-offset-4"
               >
-                Share event brief
+                Book Union Station
               </button>
+              <Link
+                to="/union-station-events"
+                className="min-h-11 text-sm font-medium text-white underline underline-offset-4"
+              >
+                Learn more
+              </Link>
             </div>
           </div>
         </div>

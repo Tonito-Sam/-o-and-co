@@ -18,6 +18,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { useRole } from "@/lib/role-context";
 import { UnionStationMenuPicker } from "@/components/UnionStationMenuPicker";
 import { formatUnionStationMenuRequirements } from "@/lib/union-station-menu";
+import { isValidUnionStationEventTime } from "@/lib/union-station-event-time";
 
 type UnionStationBookingDialogProps = {
   open: boolean;
@@ -61,7 +62,7 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
   const isTenant = role.id === "organization-admin" || role.id === "organization-member";
   const contactIsComplete =
     form.client.trim().length >= 2 &&
-    form.eventType.trim().length > 0 &&
+    form.eventType.trim().length >= 2 &&
     form.contact.trim().length >= 2 &&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim()) &&
     form.whatsapp.trim().length >= 7;
@@ -70,8 +71,7 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
     form.date >= new Date().toISOString().slice(0, 10) &&
     Boolean(form.start) &&
     Boolean(form.end) &&
-    form.end !== form.start &&
-    form.end <= "02:00" &&
+    isValidUnionStationEventTime(form.start, form.end) &&
     Number.isInteger(Number(form.attendees)) &&
     Number(form.attendees) > 0 &&
     Number(form.attendees) <= 300 &&
@@ -148,7 +148,14 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
 
   const submitRequest = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!requestIsComplete) return;
+    if (!contactIsComplete) {
+      toast.error("Complete the required company, event type, contact, email, and WhatsApp details.");
+      return;
+    }
+    if (!eventPlanIsComplete) {
+      toast.error("Complete the event date, valid finish time, guest count, menu choice, and catering selection.");
+      return;
+    }
     const supabase = getSupabaseClient();
     if (!supabase) {
       toast.error("Union Station requests are temporarily unavailable.");
@@ -297,7 +304,7 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
                   <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <Field label="Event date" required><Input type="date" min={new Date().toISOString().slice(0, 10)} value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} required /></Field>
                     <Field label="Start time" required><Input type="time" value={form.start} onChange={(event) => setForm({ ...form, start: event.target.value })} required /></Field>
-                    <Field label="Finish time (latest 2:00 AM)" required><Input type="time" max="02:00" value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })} required /></Field>
+                    <Field label="Finish time (events may continue until 2:00 AM)" required><Input type="time" value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })} required /></Field>
                     <Field label="Expected guests (up to 300)" required><Input type="number" min={1} max={300} step={1} value={form.attendees} onChange={(event) => setForm({ ...form, attendees: event.target.value })} required /></Field>
                     <Field label="Would you like a menu served?" required>
                       <Select value={form.menuServed} onValueChange={setMenuServed}>
@@ -432,7 +439,7 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
                     <Button type="button" variant="outline" className="gap-2" onClick={() => setFormStep(1)}>
                       <ArrowLeft className="size-4" />Back
                     </Button>
-                    <Button type="submit" form="union-station-quote-form" className="gap-2" disabled={!requestIsComplete || submitting}>
+                    <Button type="submit" form="union-station-quote-form" className="gap-2" disabled={submitting}>
                       <CalendarHeart className="size-4" />{submitting ? "Sending…" : "Request a quote"}
                     </Button>
                   </div>
@@ -441,6 +448,11 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
                   <p className="w-full text-right text-xs text-muted-foreground">
                     Submitting shares your details under our{" "}
                     <a href="/privacy" className="underline hover:text-foreground">Privacy Policy</a>.
+                  </p>
+                )}
+                {formStep === 2 && !requestIsComplete && (
+                  <p className="w-full text-right text-xs text-muted-foreground" role="status">
+                    Complete the required contact and event details to submit your quote request.
                   </p>
                 )}
               </div>

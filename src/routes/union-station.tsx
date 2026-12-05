@@ -20,6 +20,7 @@ import { requestTourLandscape } from "@/lib/tour-orientation";
 import { hasBranchManagerPrivileges } from "@/lib/mock";
 import { UnionStationMenuPicker } from "@/components/UnionStationMenuPicker";
 import { formatUnionStationMenuRequirements } from "@/lib/union-station-menu";
+import { isValidUnionStationEventTime } from "@/lib/union-station-event-time";
 
 export const Route = createFileRoute("/union-station")({
   head: () => ({ meta: [{ title: "Union Station Bookings — WorkspaceOS" }] }),
@@ -136,7 +137,7 @@ function PublicUnionStation() {
   const venueTour = tours["union-station"];
   const contactIsComplete =
     form.client.trim().length >= 2 &&
-    form.eventType.trim().length > 0 &&
+    form.eventType.trim().length >= 2 &&
     form.contact.trim().length >= 2 &&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim()) &&
     form.whatsapp.trim().length >= 7;
@@ -145,8 +146,7 @@ function PublicUnionStation() {
     form.date >= new Date().toISOString().slice(0, 10) &&
     Boolean(form.start) &&
     Boolean(form.end) &&
-    form.end !== form.start &&
-    form.end <= "02:00" &&
+    isValidUnionStationEventTime(form.start, form.end) &&
     Number.isInteger(Number(form.attendees)) &&
     Number(form.attendees) > 0 &&
     Number(form.attendees) <= 300 &&
@@ -389,8 +389,8 @@ function PublicUnionStation() {
                       <Input type="time" value={form.start} onChange={(event) => setForm({ ...form, start: event.target.value })} required />
                     </div>
                     <div className="space-y-1.5">
-                      <Label>Finish time (latest 2:00 AM) <span aria-hidden="true" className="text-destructive">*</span></Label>
-                      <Input type="time" max="02:00" value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })} required />
+                      <Label>Finish time (events may continue until 2:00 AM) <span aria-hidden="true" className="text-destructive">*</span></Label>
+                      <Input type="time" value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })} required />
                     </div>
                   </div>
                   <div className="space-y-1.5">
@@ -520,7 +520,7 @@ function PublicUnionStation() {
                   <Button variant="outline" className="w-full gap-1.5" onClick={() => setFormStep(1)}>
                     <ArrowLeft className="size-4" />Back to your details
                   </Button>
-                  <Button className="w-full gap-1.5" disabled={submitting || !requestIsComplete} onClick={() => void submit()}>
+                  <Button className="w-full gap-1.5" disabled={submitting} onClick={() => void submit()}>
                     <CalendarHeart className="size-4" />{submitting ? "Submitting…" : "Request a quote"}
                   </Button>
                 </div>

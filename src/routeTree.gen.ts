@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WelcomeRouteImport } from './routes/welcome'
+import { Route as UnionStationEventsRouteImport } from './routes/union-station-events'
 import { Route as UnionStationAdminRouteImport } from './routes/union-station-admin'
 import { Route as UnionStationRouteImport } from './routes/union-station'
 import { Route as TourRequestRouteImport } from './routes/tour-request'
@@ -64,6 +65,11 @@ import { Route as ApiAuthSageCallbackRouteImport } from './routes/api.auth.sage.
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
   path: '/welcome',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UnionStationEventsRoute = UnionStationEventsRouteImport.update({
+  id: '/union-station-events',
+  path: '/union-station-events',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UnionStationAdminRoute = UnionStationAdminRouteImport.update({
@@ -352,6 +358,7 @@ export interface FileRoutesByFullPath {
   '/tour-request': typeof TourRequestRoute
   '/union-station': typeof UnionStationRoute
   '/union-station-admin': typeof UnionStationAdminRoute
+  '/union-station-events': typeof UnionStationEventsRoute
   '/welcome': typeof WelcomeRoute
   '/auth/forgot-password': typeof AuthForgotPasswordRoute
   '/auth/mfa': typeof AuthMfaRoute
@@ -405,6 +412,7 @@ export interface FileRoutesByTo {
   '/tour-request': typeof TourRequestRoute
   '/union-station': typeof UnionStationRoute
   '/union-station-admin': typeof UnionStationAdminRoute
+  '/union-station-events': typeof UnionStationEventsRoute
   '/welcome': typeof WelcomeRoute
   '/auth/forgot-password': typeof AuthForgotPasswordRoute
   '/auth/mfa': typeof AuthMfaRoute
@@ -459,6 +467,7 @@ export interface FileRoutesById {
   '/tour-request': typeof TourRequestRoute
   '/union-station': typeof UnionStationRoute
   '/union-station-admin': typeof UnionStationAdminRoute
+  '/union-station-events': typeof UnionStationEventsRoute
   '/welcome': typeof WelcomeRoute
   '/auth/forgot-password': typeof AuthForgotPasswordRoute
   '/auth/mfa': typeof AuthMfaRoute
@@ -514,6 +523,7 @@ export interface FileRouteTypes {
     | '/tour-request'
     | '/union-station'
     | '/union-station-admin'
+    | '/union-station-events'
     | '/welcome'
     | '/auth/forgot-password'
     | '/auth/mfa'
@@ -567,6 +577,7 @@ export interface FileRouteTypes {
     | '/tour-request'
     | '/union-station'
     | '/union-station-admin'
+    | '/union-station-events'
     | '/welcome'
     | '/auth/forgot-password'
     | '/auth/mfa'
@@ -620,6 +631,7 @@ export interface FileRouteTypes {
     | '/tour-request'
     | '/union-station'
     | '/union-station-admin'
+    | '/union-station-events'
     | '/welcome'
     | '/auth/forgot-password'
     | '/auth/mfa'
@@ -674,6 +686,7 @@ export interface RootRouteChildren {
   TourRequestRoute: typeof TourRequestRoute
   UnionStationRoute: typeof UnionStationRoute
   UnionStationAdminRoute: typeof UnionStationAdminRoute
+  UnionStationEventsRoute: typeof UnionStationEventsRoute
   WelcomeRoute: typeof WelcomeRoute
   AuthForgotPasswordRoute: typeof AuthForgotPasswordRoute
   AuthMfaRoute: typeof AuthMfaRoute
@@ -699,6 +712,13 @@ declare module '@tanstack/react-router' {
       path: '/welcome'
       fullPath: '/welcome'
       preLoaderRoute: typeof WelcomeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/union-station-events': {
+      id: '/union-station-events'
+      path: '/union-station-events'
+      fullPath: '/union-station-events'
+      preLoaderRoute: typeof UnionStationEventsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/union-station-admin': {
@@ -1100,6 +1120,7 @@ const rootRouteChildren: RootRouteChildren = {
   TourRequestRoute: TourRequestRoute,
   UnionStationRoute: UnionStationRoute,
   UnionStationAdminRoute: UnionStationAdminRoute,
+  UnionStationEventsRoute: UnionStationEventsRoute,
   WelcomeRoute: WelcomeRoute,
   AuthForgotPasswordRoute: AuthForgotPasswordRoute,
   AuthMfaRoute: AuthMfaRoute,
