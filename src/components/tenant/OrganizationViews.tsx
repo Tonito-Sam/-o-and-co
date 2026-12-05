@@ -25,6 +25,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { dispatchInvoiceEmail } from "@/lib/invoice-email";
 import { formatZAR } from "@/lib/mock";
 import { UnionStationBookingDialog } from "@/components/UnionStationBookingDialog";
+import { AvailableFacilitySpacesGallery } from "@/components/AvailableFacilitySpacesGallery";
 
 type Branch = { id: string; name: string; city: string | null; status: string };
 type OrganizationContext = { userId: string; organizationId: string; branchId: string };
@@ -961,6 +962,7 @@ export function OrganizationBookingsView() {
         title="Bookings"
         description="Book available rooms and meeting spaces across live branches, and track your requests and reservations."
       />
+      <AvailableFacilitySpacesGallery />
       {error && (
         <p
           role="alert"

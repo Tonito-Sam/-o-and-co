@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { CalendarDays, LoaderCircle, RefreshCw, UserRound, Users } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
+import { CalendarDays, Copy, LoaderCircle, RefreshCw, UserRound, Users } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -13,7 +15,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { useRole } from "@/lib/role-context";
 
 export const Route = createFileRoute("/reception")({
-  head: () => ({ meta: [{ title: "Reception — WorkspaceOS" }] }),
+  head: () => ({ meta: [{ title: "Visitor Management — WorkspaceOS" }] }),
   validateSearch: (search: Record<string, unknown>): { view: "dashboard" | "visitors" | "bookings" } => ({
     view: search.view === "visitors" || search.view === "bookings" ? search.view : "dashboard",
   }),
@@ -39,6 +41,28 @@ type Visitor = {
   organization_name: string | null;
   checked_in_at: string | null;
   checked_out_at: string | null;
+  has_pass: boolean;
+};
+type IssuedPass = {
+  id: string;
+  visitor_name: string;
+  visitor_email: string;
+  token: string;
+  verification_code: string;
+  qr_data_url: string;
+  pass_url: string;
+};
+type VisitorPassDetails = {
+  id: string;
+  visitor_name: string;
+  visitor_company: string | null;
+  visit_date: string;
+  starts_at: string;
+  ends_at: string;
+  host_name: string;
+  visitor_email: string | null;
+  visitor_phone: string | null;
+  purpose: string | null;
 };
 type ScheduleEntry = {
   source: string;
@@ -68,6 +92,127 @@ const dateTime = (value: string) =>
     dateStyle: "medium",
     timeStyle: "short",
   });
+
+function createPassCredentials() {
+  if (!globalThis.crypto?.getRandomValues) throw new Error("Secure random generation is unavailable in this browser.");
+  const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+  const codeValue = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
+  return {
+    token: Array.from(tokenBytes, (byte) => byte.toString(16).padStart(2, "0")).join(""),
+    verificationCode: String(codeValue).padStart(6, "0"),
+  };
+}
+
+function tokenFromQr(value: string) {
+  try {
+    const url = new URL(value);
+    const match = url.pathname.match(/\/visitor-pass\/([0-9a-f]{64})\/?$/i);
+    if (match) return match[1];
+  } catch {
+    return value.trim();
+  }
+  return value.trim();
+}
+
+type QrDetector = {
+  detect: (video: HTMLVideoElement) => Promise<Array<{ rawValue: string }>>;
+};
+type WindowWithQrDetector = Window & {
+  BarcodeDetector?: new (options: { formats: string[] }) => QrDetector;
+};
+
+function VisitorQrScanner({
+  active,
+  onActiveChange,
+  onDetected,
+}: {
+  active: boolean;
+  onActiveChange: (active: boolean) => void;
+  onDetected: (token: string) => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    if (!active) return;
+    let disposed = false;
+    let frameId = 0;
+    let stream: MediaStream | null = null;
+    let activeVideo: HTMLVideoElement | null = null;
+    const Detector = (window as WindowWithQrDetector).BarcodeDetector;
+    if (!Detector) {
+      setMessage("Camera QR scanning is not supported in this browser. Enter the 64-character token below instead.");
+      return () => {
+        disposed = true;
+      };
+    }
+
+    const startScanner = async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false,
+        });
+        if (disposed) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        const video = videoRef.current;
+        if (!video) throw new Error("The camera preview could not be opened.");
+        activeVideo = video;
+        video.srcObject = stream;
+        await video.play();
+        const detector = new Detector({ formats: ["qr_code"] });
+        const scanFrame = async () => {
+          if (disposed || !videoRef.current) return;
+          if (videoRef.current.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+            let codes: Array<{ rawValue: string }>;
+            try {
+              codes = await detector.detect(videoRef.current);
+            } catch (cause) {
+              if (!disposed) {
+                setMessage(cause instanceof Error ? cause.message : "Could not scan this QR code.");
+                onActiveChange(false);
+              }
+              return;
+            }
+            if (codes[0]?.rawValue) {
+              setMessage("QR pass scanned. Confirm the visitor's details and enter their code.");
+              onDetected(tokenFromQr(codes[0].rawValue));
+              onActiveChange(false);
+              return;
+            }
+          }
+          frameId = requestAnimationFrame(() => void scanFrame());
+        };
+        frameId = requestAnimationFrame(() => void scanFrame());
+        setMessage("Point the camera at the visitor's QR pass.");
+      } catch (cause) {
+        if (disposed) return;
+        setMessage(cause instanceof Error ? cause.message : "Could not access the camera.");
+        onActiveChange(false);
+      }
+    };
+    void startScanner();
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frameId);
+      stream?.getTracks().forEach((track) => track.stop());
+      if (activeVideo) activeVideo.srcObject = null;
+    };
+  }, [active, onActiveChange, onDetected]);
+
+  return (
+    <div className="space-y-2">
+      <Button type="button" variant="outline" onClick={() => onActiveChange(!active)}>
+        {active ? "Stop QR scanner" : "Scan visitor QR"}
+      </Button>
+      {active ? <video ref={videoRef} autoPlay muted playsInline className="max-h-64 w-full rounded-md bg-black object-cover" /> : null}
+      {message ? <p className="text-xs text-muted-foreground">{message}</p> : null}
+    </div>
+  );
+}
 
 function Reception() {
   const { view } = Route.useSearch();
@@ -110,6 +255,48 @@ function Reception() {
   const [visitStart, setVisitStart] = useState("10:00");
   const [visitEnd, setVisitEnd] = useState("11:00");
   const [purpose, setPurpose] = useState("");
+  const [issuedPass, setIssuedPass] = useState<IssuedPass | null>(null);
+  const [emailingPass, setEmailingPass] = useState(false);
+  const [passToken, setPassToken] = useState("");
+  const [passDetails, setPassDetails] = useState<VisitorPassDetails | null>(null);
+  const [passLookupError, setPassLookupError] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
+  const [scannerActive, setScannerActive] = useState(false);
+  const [verifyingPass, setVerifyingPass] = useState(false);
+
+  useEffect(() => {
+    const token = passToken.trim();
+    if (isTenant || !canManageReception || !/^[0-9a-f]{64}$/i.test(token)) {
+      setPassDetails(null);
+      setPassLookupError("");
+      return;
+    }
+
+    let active = true;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setPassLookupError("Workspace visitor management is not configured.");
+      return;
+    }
+    setPassDetails(null);
+    setPassLookupError("");
+    void (async () => {
+      try {
+        const { data, error: lookupError } = await supabase.rpc("lookup_reception_visitor_pass", {
+          p_pass_token: token,
+        });
+        if (!active) return;
+        if (lookupError) throw lookupError;
+        if (!data) throw new Error("This visitor pass is not active for today.");
+        setPassDetails(data as VisitorPassDetails);
+      } catch (cause) {
+        if (active) setPassLookupError(cause instanceof Error ? cause.message : "Could not look up this visitor pass.");
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [canManageReception, isTenant, passToken]);
 
   useEffect(() => {
     if (roleLoading || (!isTenant && !canManageReception)) return;
@@ -238,6 +425,25 @@ function Reception() {
       return;
     }
     setSaving(true);
+    setIssuedPass(null);
+    let passCredentials: ReturnType<typeof createPassCredentials> | null = null;
+    let passUrl = "";
+    let qrDataUrl = "";
+    try {
+      if (isTenant) {
+        passCredentials = createPassCredentials();
+        passUrl = `${window.location.origin}/visitor-pass/${passCredentials.token}`;
+        qrDataUrl = await QRCode.toDataURL(passUrl, {
+          width: 280,
+          margin: 2,
+          errorCorrectionLevel: "M",
+        });
+      }
+    } catch (cause) {
+      setSaving(false);
+      toast.error(cause instanceof Error ? cause.message : "Could not create a secure visitor pass.");
+      return;
+    }
     const result = isTenant
       ? await supabase.rpc("register_tenant_visitor", {
           p_visitor_name: visitorName.trim(),
@@ -248,6 +454,8 @@ function Reception() {
           p_starts_at: visitStart,
           p_ends_at: visitEnd,
           p_purpose: purpose.trim() || null,
+          p_pass_token: passCredentials?.token,
+          p_verification_code: passCredentials?.verificationCode,
         })
       : await supabase.rpc("register_reception_walk_in", {
           p_branch_id: branchId,
@@ -259,10 +467,31 @@ function Reception() {
           p_host_email: hostEmail.trim() || null,
           p_purpose: purpose.trim() || null,
         });
-    setSaving(false);
     if (result.error) {
+      setSaving(false);
       toast.error(result.error.message);
       return;
+    }
+    if (isTenant) {
+      const visitorId = (result.data as { id?: unknown } | null)?.id;
+      if (typeof visitorId !== "string" || !passCredentials) {
+        setSaving(false);
+        toast.error("The visitor was registered, but a pass could not be issued. Contact reception.");
+        setRefreshKey((key) => key + 1);
+        return;
+      }
+      const pass: IssuedPass = {
+        id: visitorId,
+        visitor_name: visitorName.trim(),
+        visitor_email: visitorEmail.trim(),
+        token: passCredentials.token,
+        verification_code: passCredentials.verificationCode,
+        qr_data_url: qrDataUrl,
+        pass_url: passUrl,
+      };
+      setIssuedPass(pass);
+      toast.success("Visitor registered. Share the QR pass and six-digit code with your visitor.");
+      if (pass.visitor_email) await deliverVisitorPass(pass, supabase);
     }
     setVisitorName("");
     setVisitorEmail("");
@@ -271,7 +500,70 @@ function Reception() {
     setHostName("");
     setHostEmail("");
     setPurpose("");
-    toast.success(isTenant ? "Visitor pre-registered. Reception has been notified." : "Walk-in visitor checked in.");
+    setSaving(false);
+    if (!isTenant) toast.success("Walk-in visitor checked in.");
+    setRefreshKey((key) => key + 1);
+  };
+
+  const deliverVisitorPass = async (
+    pass: IssuedPass,
+    supabase = getSupabaseClient(),
+  ) => {
+    if (!supabase) {
+      toast.error("Workspace visitor management is not configured.");
+      return;
+    }
+    setEmailingPass(true);
+    try {
+      const { error: emailError } = await supabase.functions.invoke("deliver-visitor-pass", {
+        body: {
+          visitor_id: pass.id,
+          pass_token: pass.token,
+          verification_code: pass.verification_code,
+          pass_url: pass.pass_url,
+        },
+      });
+      if (emailError) {
+        toast.error(`The visitor was registered, but the pass email could not be sent: ${emailError.message}`);
+        return;
+      }
+      toast.success(`Visitor pass emailed to ${pass.visitor_email}.`);
+    } catch (cause) {
+      toast.error(cause instanceof Error
+        ? `The visitor was registered, but the pass email could not be sent: ${cause.message}`
+        : "The visitor was registered, but the pass email could not be sent.");
+    } finally {
+      setEmailingPass(false);
+    }
+  };
+
+  const verifyVisitorPass = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!passDetails) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      toast.error("Workspace visitor management is not configured.");
+      return;
+    }
+    setVerifyingPass(true);
+    const { data, error: verifyError } = await supabase.rpc("verify_reception_visitor_pass", {
+      p_pass_token: passToken.trim(),
+      p_verification_code: verificationCode.trim(),
+    });
+    setVerifyingPass(false);
+    if (verifyError) {
+      toast.error(verifyError.message);
+      return;
+    }
+    const result = data as { verified?: boolean; error?: string; visitor_name?: string } | null;
+    if (!result?.verified) {
+      toast.error(result?.error ?? "The visitor pass could not be verified.");
+      return;
+    }
+    toast.success(`${result.visitor_name ?? "Visitor"} verified and checked in.`);
+    setPassToken("");
+    setVerificationCode("");
+    setPassDetails(null);
     setRefreshKey((key) => key + 1);
   };
 
@@ -302,7 +594,7 @@ function Reception() {
   if (!isTenant && !canManageReception) {
     return (
       <div className="mx-auto max-w-3xl">
-        <PageHeader eyebrow="Operations" title="Reception" description="This workspace is not available to your role." />
+        <PageHeader eyebrow="Operations" title="Visitor Management" description="This workspace is not available to your role." />
         <p role="alert" className="rounded-md border p-4 text-sm text-muted-foreground">
           You do not have permission to access tenant visitors or reception schedules.
         </p>
@@ -313,13 +605,13 @@ function Reception() {
   return (
     <div className="mx-auto max-w-350 space-y-6">
       <PageHeader
-        eyebrow={isTenant ? "Your Office & Co workspace" : "Operations · reception"}
+        eyebrow={isTenant ? "Your Office & Co workspace" : "Operations · visitor management"}
         title={
           isTenant || currentView === "visitors"
             ? "Visitors"
             : currentView === "bookings"
               ? "Bookings & availability"
-              : "Reception dashboard"
+              : "Visitor Management"
         }
         description={
           isTenant
@@ -328,7 +620,7 @@ function Reception() {
               ? "Pre-register tenant guests, record walk-ins, and manage check-ins."
               : currentView === "bookings"
                 ? "View boardroom time slots and full-day office bookings in one shared schedule."
-                : "A branch-wide overview of today's visitors and upcoming space bookings."
+                : "Manage arrivals and see today's visitors and upcoming space bookings."
         }
       />
 
@@ -460,6 +752,113 @@ function Reception() {
         </form>
       </Card>}
 
+      {currentView === "visitors" && isTenant && issuedPass ? (
+        <Card className="grid gap-5 p-5 sm:grid-cols-[auto_1fr]">
+          <img src={issuedPass.qr_data_url} alt="Visitor pass QR code" className="size-56 rounded-md border p-2" />
+          <div className="space-y-3">
+            <div>
+              <h2 className="font-display font-semibold">Pass for {issuedPass.visitor_name}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Share both the QR pass and the separate six-digit code with your visitor.
+              </p>
+            </div>
+            <p className="text-sm">
+              <strong>Verification code:</strong>{" "}
+              <span className="font-mono text-lg font-semibold tracking-widest">{issuedPass.verification_code}</span>
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void navigator.clipboard.writeText(issuedPass.pass_url)
+                  .then(() => toast.success("Visitor pass link copied."))
+                  .catch(() => toast.error("Could not copy the visitor pass link."))}
+              >
+                <Copy className="mr-2 size-4" /> Copy pass link
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void navigator.clipboard.writeText(issuedPass.verification_code)
+                  .then(() => toast.success("Six-digit code copied."))
+                  .catch(() => toast.error("Could not copy the six-digit code."))}
+              >
+                <Copy className="mr-2 size-4" /> Copy code
+              </Button>
+              {issuedPass.visitor_email ? (
+                <Button type="button" onClick={() => void deliverVisitorPass(issuedPass)} disabled={emailingPass}>
+                  {emailingPass ? "Sending…" : "Email pass"}
+                </Button>
+              ) : null}
+            </div>
+            {!issuedPass.visitor_email ? (
+              <p className="text-xs text-muted-foreground">No visitor email was provided. Share the link and code separately.</p>
+            ) : null}
+          </div>
+        </Card>
+      ) : null}
+
+      {showVisitors && !isTenant ? (
+        <Card className="space-y-4 p-5">
+          <div>
+            <h2 className="font-display font-semibold">Verify a visitor pass</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Scan the visitor's QR code, then enter their separate six-digit code to confirm their registration and check them in.
+            </p>
+          </div>
+          <VisitorQrScanner
+            active={scannerActive}
+            onActiveChange={setScannerActive}
+            onDetected={setPassToken}
+          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="visitor-pass-token">QR pass token (manual fallback)</Label>
+              <Input
+                id="visitor-pass-token"
+                autoComplete="off"
+                maxLength={64}
+                value={passToken}
+                onChange={(event) => setPassToken(event.target.value.trim())}
+                placeholder="Scan the visitor QR or enter its 64-character token"
+              />
+            </div>
+            {passLookupError ? (
+              <p role="alert" className="text-sm text-destructive sm:col-span-2">{passLookupError}</p>
+            ) : null}
+            {passDetails ? (
+              <form onSubmit={(event) => void verifyVisitorPass(event)} className="grid gap-4 sm:col-span-2 sm:grid-cols-2">
+                <div className="rounded-md bg-muted p-3 text-sm sm:col-span-2">
+                  <p className="font-semibold">{passDetails.visitor_name}</p>
+                  <p>{passDetails.visitor_company || "Visitor"} · Host: {passDetails.host_name}</p>
+                  {passDetails.visitor_email ? <p>{passDetails.visitor_email}</p> : null}
+                  {passDetails.visitor_phone ? <p>{passDetails.visitor_phone}</p> : null}
+                  {passDetails.purpose ? <p className="mt-1">{passDetails.purpose}</p> : null}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="visitor-verification-code">Six-digit code</Label>
+                  <Input
+                    id="visitor-verification-code"
+                    required
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    autoComplete="one-time-code"
+                    value={verificationCode}
+                    onChange={(event) => setVerificationCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                  />
+                </div>
+                <div className="flex items-end">
+                  <Button type="submit" disabled={verifyingPass || verificationCode.length !== 6}>
+                    {verifyingPass ? "Verifying…" : "Verify and check in"}
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+          </div>
+        </Card>
+      ) : null}
+
       <div className="grid gap-6 xl:grid-cols-2">
         {showVisitors && <Card className="overflow-hidden">
           <div className="flex flex-wrap items-end justify-between gap-3 border-b p-5">
@@ -498,7 +897,9 @@ function Reception() {
                   {!isTenant && visitor.visit_date === localDate(new Date()) && (
                     <div className="flex flex-wrap gap-2">
                       {visitor.status === "registered" && (
-                        <Button size="sm" onClick={() => void updateVisitor(visitor, "check_in")} disabled={saving}>Check in</Button>
+                        visitor.has_pass
+                          ? <span className="self-center text-xs text-muted-foreground">QR and code verification required</span>
+                          : <Button size="sm" onClick={() => void updateVisitor(visitor, "check_in")} disabled={saving}>Check in</Button>
                       )}
                       {visitor.status === "checked_in" && (
                         <Button size="sm" variant="outline" onClick={() => void updateVisitor(visitor, "check_out")} disabled={saving}>Check out</Button>

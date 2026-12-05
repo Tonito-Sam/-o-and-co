@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarDays, FileText, Plus, ReceiptText, RefreshCw, Trash2 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { PageHeader, StatCard } from "@/components/PageHeader";
+import { AvailableFacilitySpacesGallery } from "@/components/AvailableFacilitySpacesGallery";
 import { Badge } from "@/components/ui/badge";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
@@ -710,6 +711,7 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
           </Button>
         }
       />
+      <AvailableFacilitySpacesGallery />
       {error ? (
         <p
           role="alert"

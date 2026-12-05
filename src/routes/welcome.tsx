@@ -17,6 +17,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BrandLogo } from "@/components/BrandLogo";
 import { UnionStationBookingDialog } from "@/components/UnionStationBookingDialog";
+import { UnionStationMenuPicker } from "@/components/UnionStationMenuPicker";
 import { MobileHome } from "@/components/welcome/MobileHome";
 import { HeroVideoTreatment } from "@/components/welcome/HeroVideoTreatment";
 import { VirtualTour } from "@/components/VirtualTour";
@@ -41,6 +42,7 @@ import { toast } from "sonner";
 import { getSupabaseClient } from "@/lib/supabase";
 import { tours, type Tour } from "@/lib/tours";
 import { requestTourLandscape } from "@/lib/tour-orientation";
+import { formatUnionStationMenuRequirements } from "@/lib/union-station-menu";
 import welcomeSoundtrack from "../../welcomemedia/soundtracks/Aylex - Daydreams (freetouse.com).mp3";
 
 export const Route = createFileRoute("/welcome")({
@@ -821,6 +823,8 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
   const [spaceDate, setSpaceDate] = useState(tomorrowDate);
   const [spaceStart, setSpaceStart] = useState("09:00");
   const [spaceEnd, setSpaceEnd] = useState("13:00");
+  const [spaceMenuServed, setSpaceMenuServed] = useState<"yes" | "no" | "">("");
+  const [spaceMenuSelections, setSpaceMenuSelections] = useState<string[]>([]);
   const [spaceAvailability, setSpaceAvailability] = useState<PublicSpaceAvailability[]>([]);
   const [spaceAvailabilityLoading, setSpaceAvailabilityLoading] = useState(false);
   const [spaceAvailabilityError, setSpaceAvailabilityError] = useState("");
@@ -839,6 +843,8 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
     setTourBranch(initialBranch);
     setSpaceBranch(initialBranch);
     setSpaceKind(null);
+    setSpaceMenuServed("");
+    setSpaceMenuSelections([]);
     setActiveTab(initialTab);
   }, [open, initialBranch, initialTab]);
 
@@ -938,6 +944,7 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
     (slot) => Date.parse(slot.starts_at) < tourEndsAt && Date.parse(slot.ends_at) > tourStartsAt,
   );
   const isLeaseRequest = activeTab === "lease";
+  const canRequestMenu = activeTab === "space" && (spaceBranch === "Kyalami" || spaceBranch === "Rosebank");
   const isFullDayOfficeRequest = selectedRequestSpace?.category === "office";
   const requestStartTime = isFullDayOfficeRequest ? "00:00" : spaceStart;
   const requestEndTime = isFullDayOfficeRequest ? "23:59" : spaceEnd;
@@ -1108,6 +1115,10 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
       toast.error("Enter a valid email address and phone number.");
       return false;
     }
+    if (details.notes.trim().length > 2000) {
+      toast.error("Menu selections and notes must be 2,000 characters or fewer.");
+      return false;
+    }
     const startsAt = Date.parse(`${details.date}T${details.startTime}:00+02:00`);
     const guests = Number.parseInt(details.guests, 10);
     if (
@@ -1216,6 +1227,10 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
       toast.error("Choose an available space to request.");
       return;
     }
+    if (canRequestMenu && !spaceMenuServed) {
+      toast.error("Choose whether you would like a menu served.");
+      return;
+    }
     const guests = Number.parseInt(spaceGuests, 10);
     if (
       selectedRequestSpace.capacity !== null &&
@@ -1236,13 +1251,25 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
       startTime: requestStartTime,
       endTime: requestEndTime,
       guests: spaceGuests,
-      notes: spaceNotes,
+      notes: [
+        canRequestMenu
+          ? formatUnionStationMenuRequirements(
+            spaceMenuServed === "yes" ? spaceMenuSelections : [],
+            [],
+            "",
+            spaceMenuServed === "yes",
+          )
+          : "",
+        spaceNotes.trim(),
+      ].filter(Boolean).join("\n\n"),
     });
     if (ok) {
       setSpaceName("");
       setSpaceEmail("");
       setSpacePhone("");
       setSpaceCompany("");
+      setSpaceMenuServed("");
+      setSpaceMenuSelections([]);
     }
   };
 
@@ -1527,6 +1554,38 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                     <Input type="number" min="1" max="1000" value={spaceGuests} onChange={(e) => setSpaceGuests(e.target.value)} className="bg-muted/30" />
                   )}
                 </div>
+                {canRequestMenu ? (
+                  <div className="sm:col-span-2">
+                    <label className="mb-1.5 block text-xs font-medium">
+                      Would you like a menu served? <span className="text-red-500">*</span>
+                    </label>
+                    <select
+                      value={spaceMenuServed}
+                      onChange={(event) => {
+                        const value = event.target.value as "yes" | "no" | "";
+                        setSpaceMenuServed(value);
+                        if (value !== "yes") setSpaceMenuSelections([]);
+                      }}
+                      className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm"
+                    >
+                      <option value="">Choose an option</option>
+                      <option value="yes">Yes, I’d like to choose menu items</option>
+                      <option value="no">No menu, thank you</option>
+                    </select>
+                  </div>
+                ) : null}
+                {canRequestMenu && spaceMenuServed === "yes" ? (
+                  <div className="sm:col-span-2">
+                    <UnionStationMenuPicker
+                      selectedItemIds={spaceMenuSelections}
+                      onToggle={(itemId) => setSpaceMenuSelections((current) =>
+                        current.includes(itemId)
+                          ? current.filter((selected) => selected !== itemId)
+                          : [...current, itemId])}
+                      idPrefix="space-booking-menu"
+                    />
+                  </div>
+                ) : null}
                 {isFullDayOfficeRequest ? (
                   <div className="sm:col-span-2 rounded-md border bg-muted/20 p-3 text-sm">
                     <p className="font-medium">{isLeaseRequest ? "Office lease enquiry" : "Full-day day office request"}</p>

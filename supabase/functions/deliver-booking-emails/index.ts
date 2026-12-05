@@ -99,7 +99,6 @@ function emailContent(row: OutboxRow) {
         ["WhatsApp number", String(data.contact_phone ?? "")],
         ["Alternative phone", String(data.alternate_phone ?? "Not provided")],
         ["Event type", String(data.event_type)],
-        ["Room layout", String(data.layout ?? "To be discussed")],
         ["Catering", String(data.catering ?? "")],
         ["Menu requirements", String(data.menu_requirements ?? "None specified")],
         ["Equipment hire", String(data.equipment_requirements ?? "None specified")],
@@ -127,7 +126,6 @@ function emailContent(row: OutboxRow) {
     detailRows.push(
       ["Event type", String(data.event_type ?? "Event")],
       ["Quote amount", `R${Number(data.amount_zar ?? 0).toLocaleString("en-ZA")}`],
-      ["Room layout", String(data.layout ?? "To be discussed")],
       ["Catering", String(data.catering ?? "Not specified")],
       ["Menu requirements", String(data.menu_requirements ?? "None specified")],
       ["Equipment hire", String(data.equipment_requirements ?? "None specified")],

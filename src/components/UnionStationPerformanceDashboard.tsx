@@ -104,7 +104,7 @@ const equipmentQuoteLines = (requirements: string): QuoteLineItem[] => {
 const initialQuoteLines = (request: VenueRequest): QuoteLineItem[] => [
   newQuoteLine(
     "Venue hire",
-    `${request.event_type} · ${request.layout || "Layout to be confirmed"} · ${request.attendees} guests`,
+    `${request.event_type} · ${request.attendees} guests`,
   ),
   ...(request.catering ? [newQuoteLine(
     "Catering",
@@ -421,7 +421,7 @@ export function UnionStationPerformanceDashboard({ requestId }: { requestId?: st
                     <td className="px-4 py-3 font-mono text-xs">{request.reference}</td>
                     <td className="px-4 py-3 font-medium">{request.client_company}</td>
                     <td className="px-4 py-3">
-                      {request.event_type} · {request.layout}
+                      {request.event_type} · {request.attendees} guests
                     </td>
                     <td className="px-4 py-3">
                       {request.event_date} · {request.starts_time.slice(0, 5)}–

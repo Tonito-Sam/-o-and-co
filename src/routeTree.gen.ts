@@ -44,6 +44,7 @@ import { Route as AnalyticsRouteImport } from './routes/analytics'
 import { Route as AiAssistantRouteImport } from './routes/ai-assistant'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as VisitorPassTokenRouteImport } from './routes/visitor-pass.$token'
 import { Route as VirtualTourBranchRouteImport } from './routes/virtual-tour.$branch'
 import { Route as SettingsRolesRouteImport } from './routes/settings.roles'
 import { Route as ContentManageRouteImport } from './routes/content.manage'
@@ -235,6 +236,11 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VisitorPassTokenRoute = VisitorPassTokenRouteImport.update({
+  id: '/visitor-pass/$token',
+  path: '/visitor-pass/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const VirtualTourBranchRoute = VirtualTourBranchRouteImport.update({
   id: '/virtual-tour/$branch',
   path: '/virtual-tour/$branch',
@@ -358,6 +364,7 @@ export interface FileRoutesByFullPath {
   '/content/manage': typeof ContentManageRoute
   '/settings/roles': typeof SettingsRolesRoute
   '/virtual-tour/$branch': typeof VirtualTourBranchRoute
+  '/visitor-pass/$token': typeof VisitorPassTokenRoute
   '/api/auth/sage/callback': typeof ApiAuthSageCallbackRoute
   '/api/auth/sage/start': typeof ApiAuthSageStartRoute
   '/api/auth/sage/status': typeof ApiAuthSageStatusRoute
@@ -410,6 +417,7 @@ export interface FileRoutesByTo {
   '/content/manage': typeof ContentManageRoute
   '/settings/roles': typeof SettingsRolesRoute
   '/virtual-tour/$branch': typeof VirtualTourBranchRoute
+  '/visitor-pass/$token': typeof VisitorPassTokenRoute
   '/api/auth/sage/callback': typeof ApiAuthSageCallbackRoute
   '/api/auth/sage/start': typeof ApiAuthSageStartRoute
   '/api/auth/sage/status': typeof ApiAuthSageStatusRoute
@@ -463,6 +471,7 @@ export interface FileRoutesById {
   '/content/manage': typeof ContentManageRoute
   '/settings/roles': typeof SettingsRolesRoute
   '/virtual-tour/$branch': typeof VirtualTourBranchRoute
+  '/visitor-pass/$token': typeof VisitorPassTokenRoute
   '/api/auth/sage/callback': typeof ApiAuthSageCallbackRoute
   '/api/auth/sage/start': typeof ApiAuthSageStartRoute
   '/api/auth/sage/status': typeof ApiAuthSageStatusRoute
@@ -517,6 +526,7 @@ export interface FileRouteTypes {
     | '/content/manage'
     | '/settings/roles'
     | '/virtual-tour/$branch'
+    | '/visitor-pass/$token'
     | '/api/auth/sage/callback'
     | '/api/auth/sage/start'
     | '/api/auth/sage/status'
@@ -569,6 +579,7 @@ export interface FileRouteTypes {
     | '/content/manage'
     | '/settings/roles'
     | '/virtual-tour/$branch'
+    | '/visitor-pass/$token'
     | '/api/auth/sage/callback'
     | '/api/auth/sage/start'
     | '/api/auth/sage/status'
@@ -621,6 +632,7 @@ export interface FileRouteTypes {
     | '/content/manage'
     | '/settings/roles'
     | '/virtual-tour/$branch'
+    | '/visitor-pass/$token'
     | '/api/auth/sage/callback'
     | '/api/auth/sage/start'
     | '/api/auth/sage/status'
@@ -673,6 +685,7 @@ export interface RootRouteChildren {
   CheckinCodeRoute: typeof CheckinCodeRoute
   SettingsRolesRoute: typeof SettingsRolesRoute
   VirtualTourBranchRoute: typeof VirtualTourBranchRoute
+  VisitorPassTokenRoute: typeof VisitorPassTokenRoute
   ApiAuthSageCallbackRoute: typeof ApiAuthSageCallbackRoute
   ApiAuthSageStartRoute: typeof ApiAuthSageStartRoute
   ApiAuthSageStatusRoute: typeof ApiAuthSageStatusRoute
@@ -926,6 +939,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/visitor-pass/$token': {
+      id: '/visitor-pass/$token'
+      path: '/visitor-pass/$token'
+      fullPath: '/visitor-pass/$token'
+      preLoaderRoute: typeof VisitorPassTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/virtual-tour/$branch': {
       id: '/virtual-tour/$branch'
       path: '/virtual-tour/$branch'
@@ -1091,6 +1111,7 @@ const rootRouteChildren: RootRouteChildren = {
   CheckinCodeRoute: CheckinCodeRoute,
   SettingsRolesRoute: SettingsRolesRoute,
   VirtualTourBranchRoute: VirtualTourBranchRoute,
+  VisitorPassTokenRoute: VisitorPassTokenRoute,
   ApiAuthSageCallbackRoute: ApiAuthSageCallbackRoute,
   ApiAuthSageStartRoute: ApiAuthSageStartRoute,
   ApiAuthSageStatusRoute: ApiAuthSageStatusRoute,

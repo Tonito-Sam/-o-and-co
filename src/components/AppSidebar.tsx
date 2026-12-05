@@ -72,7 +72,7 @@ const nav: NavGroup[] = [
     items: [
       { title: "Facilities", url: "/facilities", icon: DoorOpen },
       { title: "Bookings", url: "/bookings", icon: CalendarRange },
-      { title: "Reception", url: "/reception", icon: UserRound },
+      { title: "Visitor Management", url: "/reception", icon: UserRound },
       { title: "Union Station", url: "/union-station", icon: Landmark },
       { title: "Union Station Admin", url: "/union-station-admin", icon: BarChart3 },
     ],
@@ -186,7 +186,7 @@ const cafeManagerNav = nav.map((group) =>
 
 const receptionistNav: NavGroup[] = [
   {
-    label: "Reception",
+    label: "Visitor Management",
     items: [
       { title: "Dashboard", url: "/reception?view=dashboard", icon: LayoutDashboard },
       { title: "Visitors", url: "/reception?view=visitors", icon: UserRound },
@@ -246,7 +246,7 @@ const superadminNav: NavGroup[] = [
   },
   {
     label: "Operations",
-    items: [{ title: "Reception", url: "/reception", icon: UserRound }],
+    items: [{ title: "Visitor Management", url: "/reception", icon: UserRound }],
   },
   {
     label: "Platform",

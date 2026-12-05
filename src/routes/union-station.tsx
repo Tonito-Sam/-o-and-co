@@ -63,10 +63,9 @@ function PublicUnionStation() {
     start: "",
     end: "",
     attendees: "",
-    layout: "",
-    layoutDetails: "",
     catering: "",
     cateringDetails: "",
+    menuServed: "",
     menuRequirements: [] as string[],
     menuSelections: [] as string[],
     menuDetails: "",
@@ -151,6 +150,7 @@ function PublicUnionStation() {
     Number.isInteger(Number(form.attendees)) &&
     Number(form.attendees) > 0 &&
     Number(form.attendees) <= 300 &&
+    form.menuServed.length > 0 &&
     form.catering.trim().length > 0;
   const requestIsComplete = contactIsComplete && eventPlanIsComplete;
 
@@ -195,6 +195,14 @@ function PublicUnionStation() {
     }));
   };
 
+  const setMenuServed = (value: string) => {
+    setForm((current) => ({
+      ...current,
+      menuServed: value,
+      menuSelections: value === "yes" ? current.menuSelections : [],
+    }));
+  };
+
   const continueToEventPlan = () => {
     if (!contactIsComplete) {
       toast.error("Complete the required company, event type, contact, email, and WhatsApp details.");
@@ -206,7 +214,7 @@ function PublicUnionStation() {
   const submit = async () => {
     const attendees = Number(form.attendees);
     if (!requestIsComplete) {
-      toast.error("Complete the required contact and event details, including catering.");
+      toast.error("Complete the required contact and event details, including catering and menu service.");
       return;
     }
 
@@ -228,16 +236,17 @@ function PublicUnionStation() {
         p_starts_time: form.start,
         p_ends_time: form.end,
         p_attendees: attendees,
-        p_layout: [form.layout, form.layoutDetails.trim()].filter(Boolean).join(": ") || "To be discussed",
+        p_layout: "Not applicable",
         p_catering: [form.catering, form.cateringDetails.trim()].filter(Boolean).join(": "),
         p_av_addons: form.avRequirements.split(",").map((item) => item.trim()).filter(Boolean),
         p_notes: form.notes.trim() || null,
         p_estimate_zar: 0,
         p_alternate_phone: form.alternatePhone.trim() || null,
         p_menu_requirements: formatUnionStationMenuRequirements(
-          form.menuSelections,
+          form.menuServed === "yes" ? form.menuSelections : [],
           form.menuRequirements,
           form.menuDetails,
+          form.menuServed === "yes",
         ),
         p_equipment_requirements: [...form.equipmentRequirements, form.equipmentDetails.trim()].filter(Boolean).join(": "),
       });
@@ -389,21 +398,14 @@ function PublicUnionStation() {
                     <Input type="number" min={1} max={300} step={1} value={form.attendees} onChange={(event) => setForm({ ...form, attendees: event.target.value })} required />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Room layout</Label>
-                    <Select value={form.layout} onValueChange={(value) => setForm({ ...form, layout: value, layoutDetails: "" })}>
-                      <SelectTrigger aria-label="Room layout"><SelectValue placeholder="Optional — choose a layout" /></SelectTrigger>
+                    <Label>Would you like a menu served? <span aria-hidden="true" className="text-destructive">*</span></Label>
+                    <Select value={form.menuServed} onValueChange={setMenuServed}>
+                      <SelectTrigger aria-label="Would you like a menu served?"><SelectValue placeholder="Choose yes or no" /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="Boardroom">Boardroom</SelectItem>
-                        <SelectItem value="Classroom">Classroom</SelectItem>
-                        <SelectItem value="Theatre">Theatre</SelectItem>
-                        <SelectItem value="U-shape">U-shape</SelectItem>
-                        <SelectItem value="Banquet">Banquet</SelectItem>
-                        <SelectItem value="Cabaret">Cabaret</SelectItem>
-                        <SelectItem value="Cocktail / standing">Cocktail / standing</SelectItem>
-                        <SelectItem value="Other">Other</SelectItem>
+                        <SelectItem value="yes">Yes, I’d like to choose menu items</SelectItem>
+                        <SelectItem value="no">No menu, thank you</SelectItem>
                       </SelectContent>
                     </Select>
-                    {form.layout === "Other" && <Input value={form.layoutDetails} onChange={(event) => setForm({ ...form, layoutDetails: event.target.value })} placeholder="Optional: describe the layout" />}
                   </div>
                   <div className="space-y-1.5">
                     <Label>Catering <span aria-hidden="true" className="text-destructive">*</span></Label>
@@ -470,13 +472,13 @@ function PublicUnionStation() {
                     <Label>AV and production</Label>
                     <Input value={form.avRequirements} onChange={(event) => setForm({ ...form, avRequirements: event.target.value })} placeholder="Optional; separate items with commas" />
                   </div>
-                  <div className="md:col-span-2">
+                  {form.menuServed === "yes" && <div className="md:col-span-2">
                     <UnionStationMenuPicker
                       selectedItemIds={form.menuSelections}
                       onToggle={toggleMenuSelection}
                       idPrefix="union-station-route-menu"
                     />
-                  </div>
+                  </div>}
                 </>}
               </div>
 

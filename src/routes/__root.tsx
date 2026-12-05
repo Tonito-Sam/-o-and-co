@@ -145,6 +145,7 @@ function isPublicRoute(pathname: string) {
     pathname === "/terms" ||
     pathname === "/delete-account" ||
     pathname.startsWith("/checkin") ||
+    pathname.startsWith("/visitor-pass/") ||
     pathname.startsWith("/virtual-tour/") ||
     pathname === "/union-station" ||
     pathname === "/tour-calendar" ||

@@ -272,6 +272,7 @@ export function formatUnionStationMenuRequirements(
   selectedItemIds: string[],
   dietaryRequirements: string[],
   dietaryNotes: string,
+  menuServed: boolean,
 ) {
   const selectedIds = new Set(selectedItemIds);
   const menuSelections = unionStationMenuDocuments.flatMap((document) =>
@@ -285,6 +286,7 @@ export function formatUnionStationMenuRequirements(
   const dietary = [...dietaryRequirements, dietaryNotes.trim()].filter(Boolean);
 
   return [
+    `Menu service: ${menuServed ? "requested" : "not requested"}`,
     ...menuSelections,
     ...(dietary.length ? [`Dietary requirements: ${dietary.join(", ")}`] : []),
   ].join("\n");

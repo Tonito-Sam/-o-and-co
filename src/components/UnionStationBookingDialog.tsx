@@ -36,10 +36,9 @@ const emptyForm = {
   start: "",
   end: "",
   attendees: "",
-  layout: "",
-  layoutDetails: "",
   catering: "",
   cateringDetails: "",
+  menuServed: "",
   menuRequirements: [] as string[],
   menuSelections: [] as string[],
   menuDetails: "",
@@ -76,6 +75,7 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
     Number.isInteger(Number(form.attendees)) &&
     Number(form.attendees) > 0 &&
     Number(form.attendees) <= 300 &&
+    form.menuServed.length > 0 &&
     form.catering.trim().length > 0;
   const requestIsComplete = contactIsComplete && eventPlanIsComplete;
 
@@ -130,6 +130,14 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
     }));
   };
 
+  const setMenuServed = (value: string) => {
+    setForm((current) => ({
+      ...current,
+      menuServed: value,
+      menuSelections: value === "yes" ? current.menuSelections : [],
+    }));
+  };
+
   const continueToEventPlan = () => {
     if (!contactIsComplete) {
       toast.error("Complete the required company, event type, contact, email, and WhatsApp details.");
@@ -158,7 +166,7 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
         p_starts_time: form.start,
         p_ends_time: form.end,
         p_attendees: Number(form.attendees),
-        p_layout: [form.layout, form.layoutDetails.trim()].filter(Boolean).join(": ") || "To be discussed",
+        p_layout: "Not applicable",
         p_catering: [form.catering, form.cateringDetails.trim()].filter(Boolean).join(": "),
         p_av_addons: form.avRequirements.split(",").map((item) => item.trim()).filter(Boolean),
         p_notes: [form.alternatePhone.trim() ? `Alternative phone: ${form.alternatePhone.trim()}` : "", form.notes.trim()]
@@ -167,9 +175,10 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
         p_estimate_zar: 0,
         p_alternate_phone: form.alternatePhone.trim() || null,
         p_menu_requirements: formatUnionStationMenuRequirements(
-          form.menuSelections,
+          form.menuServed === "yes" ? form.menuSelections : [],
           form.menuRequirements,
           form.menuDetails,
+          form.menuServed === "yes",
         ),
         p_equipment_requirements: [...form.equipmentRequirements, form.equipmentDetails.trim()].filter(Boolean).join(": "),
       });
@@ -275,7 +284,7 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Your details</h3>
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <Field label="Company / organisation" required><Input value={form.client} onChange={(event) => setForm({ ...form, client: event.target.value })} autoComplete="organization" required /></Field>
-                    <Field label="Event type" required><Input value={form.eventType} onChange={(event) => setForm({ ...form, eventType: event.target.value })} placeholder="Conference, celebration…" required /></Field>
+                    <Field label="Event type" required><Input value={form.eventType} onChange={(event) => setForm({ ...form, eventType: event.target.value })} placeholder="Celebration, launch, team event…" required /></Field>
                     <Field label="Contact name" required><Input value={form.contact} onChange={(event) => setForm({ ...form, contact: event.target.value })} autoComplete="name" required /></Field>
                     <Field label="Email" required><Input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} autoComplete="email" required /></Field>
                     <Field label="WhatsApp number" required><Input type="tel" value={form.whatsapp} onChange={(event) => setForm({ ...form, whatsapp: event.target.value })} autoComplete="tel" placeholder="+27 82 123 4567" required /></Field>
@@ -290,25 +299,14 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
                     <Field label="Start time" required><Input type="time" value={form.start} onChange={(event) => setForm({ ...form, start: event.target.value })} required /></Field>
                     <Field label="Finish time (latest 2:00 AM)" required><Input type="time" max="02:00" value={form.end} onChange={(event) => setForm({ ...form, end: event.target.value })} required /></Field>
                     <Field label="Expected guests (up to 300)" required><Input type="number" min={1} max={300} step={1} value={form.attendees} onChange={(event) => setForm({ ...form, attendees: event.target.value })} required /></Field>
-                    <Field label="Room layout">
-                      <div className="space-y-2">
-                        <Select value={form.layout} onValueChange={(value) => setForm({ ...form, layout: value, layoutDetails: "" })}>
-                          <SelectTrigger aria-label="Room layout"><SelectValue placeholder="Optional — choose a layout" /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="Boardroom">Boardroom</SelectItem>
-                            <SelectItem value="Classroom">Classroom</SelectItem>
-                            <SelectItem value="Theatre">Theatre</SelectItem>
-                            <SelectItem value="U-shape">U-shape</SelectItem>
-                            <SelectItem value="Banquet">Banquet</SelectItem>
-                            <SelectItem value="Cabaret">Cabaret</SelectItem>
-                            <SelectItem value="Cocktail / standing">Cocktail / standing</SelectItem>
-                            <SelectItem value="Other">Other</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        {form.layout === "Other" && (
-                          <Input value={form.layoutDetails} onChange={(event) => setForm({ ...form, layoutDetails: event.target.value })} placeholder="Optional: describe the layout" />
-                        )}
-                      </div>
+                    <Field label="Would you like a menu served?" required>
+                      <Select value={form.menuServed} onValueChange={setMenuServed}>
+                        <SelectTrigger aria-label="Would you like a menu served?"><SelectValue placeholder="Choose yes or no" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="yes">Yes, I’d like to choose menu items</SelectItem>
+                          <SelectItem value="no">No menu, thank you</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </Field>
                     <Field label="Catering" required>
                       <div className="space-y-2">
@@ -385,13 +383,13 @@ export function UnionStationBookingDialog({ open, onOpenChange, onSubmitted }: U
                     <Field label="AV and production"><Input value={form.avRequirements} onChange={(event) => setForm({ ...form, avRequirements: event.target.value })} placeholder="Optional" /></Field>
                     <Field label="Additional notes"><Textarea rows={2} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="Anything else the events team should know?" /></Field>
                   </div>
-                  <div className="mt-3">
+                  {form.menuServed === "yes" && <div className="mt-3">
                     <UnionStationMenuPicker
                       selectedItemIds={form.menuSelections}
                       onToggle={toggleMenuSelection}
                       idPrefix="public-union-station-menu"
                     />
-                  </div>
+                  </div>}
                 </section>}
               </form>}
             </TabsContent>

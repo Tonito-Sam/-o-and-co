@@ -18,7 +18,7 @@ export function UnionStationMenuPicker({
       <div>
         <h3 className="text-sm font-medium">Choose menu items</h3>
         <p className="mt-1 text-xs text-muted-foreground">
-          Select preferred dishes and drinks; your choices will be included with the event enquiry.
+          Select preferred dishes and drinks. The venue team will confirm availability.
         </p>
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
