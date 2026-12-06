@@ -52,11 +52,26 @@ const unionStationPhotos = import.meta.glob<string>("../assets/virtual-tour/unio
   query: "?url",
   import: "default",
 });
+const unionStationGalleryPhotos = import.meta.glob<string>(
+  "../assets/union-station-gallery/*.jpg",
+  { eager: true, query: "?url", import: "default" },
+);
 
 function photoUrl(photos: Record<string, string>, filename: string) {
   const image = Object.entries(photos).find(([path]) => path.endsWith(`/${filename}.jpg`))?.[1];
   if (!image) throw new Error(`Missing virtual tour photo: ${filename}`);
   return image;
+}
+
+function unionStationGalleryPhotoUrl(filename: string) {
+  const image = Object.entries(unionStationGalleryPhotos)
+    .find(([path]) => path.endsWith(`/archive-${filename}.jpg`))?.[1];
+  if (!image) throw new Error(`Missing Union Station gallery photo: ${filename}`);
+  return image;
+}
+
+function unionStationGalleryViews(currentImage: string, filenames: string[]) {
+  return [...filenames.map(unionStationGalleryPhotoUrl), currentImage];
 }
 
 function additionalSpaces(
@@ -233,7 +248,7 @@ const unionStation: Tour = {
   branchName: "Union Station",
   tagline: "A distinctive venue for company events.",
   address: "Johannesburg",
-  coverImage: photoUrl(unionStationPhotos, "_IGN3339"),
+  coverImage: unionStationGalleryPhotoUrl("_IGN3329"),
   soundtrack: unionStationSoundtrack,
   spaces: [
     {
@@ -243,6 +258,9 @@ const unionStation: Tour = {
       capacity: "Up to 120 guests",
       description: "A grand room for conferences, launches and dinners.",
       image: photoUrl(unionStationPhotos, "_IGN3328"),
+      images: unionStationGalleryViews(photoUrl(unionStationPhotos, "_IGN3328"), [
+        "_IGN3328", "_IGN3329", "_IGN3330", "_IGN3331", "_IGN3332", "_IGN3333",
+      ]),
       hotspots: [
         { x: 70, y: 60, label: "Garden patio →", toSpaceId: "us-garden" },
       ],
@@ -254,6 +272,9 @@ const unionStation: Tour = {
       capacity: "Up to 60 guests",
       description: "An outdoor space for receptions and breaks.",
       image: photoUrl(unionStationPhotos, "_IGN3322"),
+      images: unionStationGalleryViews(photoUrl(unionStationPhotos, "_IGN3322"), [
+        "_IGN3313", "_IGN3314", "_IGN3315", "_IGN3349", "_IGN3443", "_IGN3444",
+      ]),
       hotspots: [
         { x: 30, y: 55, label: "Dining room →", toSpaceId: "us-dining" },
       ],
@@ -265,6 +286,11 @@ const unionStation: Tour = {
       capacity: "Seats 40",
       description: "A dining setup for celebrations and long tables.",
       image: photoUrl(unionStationPhotos, "_IGN3304"),
+      images: unionStationGalleryViews(photoUrl(unionStationPhotos, "_IGN3304"), [
+        "_IGN3301", "_IGN3302", "_IGN3304", "_IGN3305", "_IGN3311", "_IGN3312",
+        "_IGN3323", "_IGN3324", "_IGN3325", "_IGN3326", "_IGN3334", "_IGN3335",
+        "_IGN3336", "_IGN3337",
+      ]),
       hotspots: [
         { x: 60, y: 55, label: "Intimate dining →", toSpaceId: "us-intimate" },
       ],
@@ -276,6 +302,20 @@ const unionStation: Tour = {
       capacity: "Seats 12",
       description: "An intimate room for board dinners and small gatherings.",
       image: photoUrl(unionStationPhotos, "_IGN3303"),
+      images: unionStationGalleryViews(photoUrl(unionStationPhotos, "_IGN3303"), [
+        "_IGN3303", "_IGN3306", "_IGN3307", "_IGN3308", "_IGN3309", "_IGN3310",
+      ]),
+    },
+    {
+      id: "us-bar-terrace",
+      name: "Bar & Terrace",
+      category: "event",
+      description: "A bar and outdoor seating area for relaxed event gatherings.",
+      image: unionStationGalleryPhotoUrl("_IGN3338"),
+      images: unionStationGalleryViews(unionStationGalleryPhotoUrl("_IGN3338"), [
+        "_IGN3327", "_IGN3338", "_IGN3339", "_IGN3340", "_IGN3342", "_IGN3343",
+        "_IGN3344", "_IGN3345", "_IGN3346", "_IGN3347", "_IGN3348",
+      ]),
     },
     ...additionalSpaces(
       "union-station",
