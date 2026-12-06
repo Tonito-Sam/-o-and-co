@@ -9,6 +9,7 @@ import type { Tour } from "@/lib/tours";
 import { releaseTourOrientation } from "@/lib/tour-orientation";
 import { PannellumViewer, type PannellumHotspot } from "@/components/PannellumViewer";
 import { toast } from "sonner";
+import unionStationLogo from "../../WhatsApp Image 2026-12-04 at 11.07.56 AM.jpeg";
 
 const EMPTY_SPACES: Tour["spaces"] = [];
 const decodedTourImages = new Map<string, Promise<void>>();
@@ -290,7 +291,15 @@ export function VirtualTour({
           >
             <div className="absolute -left-24 -top-24 size-72 rounded-full bg-amber-200/10 blur-3xl" />
             <div className="relative rounded-3xl border border-white/15 bg-black/25 px-8 py-10 shadow-2xl backdrop-blur-md sm:px-14 sm:py-12">
-              <BrandLogo className="mx-auto h-auto w-32 drop-shadow-xl sm:w-40" />
+              {tour.id === "union-station" ? (
+                <img
+                  src={unionStationLogo}
+                  alt="Union Station"
+                  className="mx-auto h-auto w-48 rounded bg-white p-2 drop-shadow-xl sm:w-56"
+                />
+              ) : (
+                <BrandLogo className="mx-auto h-auto w-32 drop-shadow-xl sm:w-40" />
+              )}
               <p className="mt-6 font-display text-xl font-medium tracking-[0.2em] text-white sm:text-2xl">
                 Spaces that Inspire
               </p>
@@ -495,7 +504,15 @@ export function VirtualTour({
               )}
               {s.isClosingFrame ? (
                 <span className="relative z-10 grid size-14 shrink-0 place-items-center rounded bg-white/10">
-                  <BrandLogo className="h-auto w-10" />
+                  {tour.id === "union-station" ? (
+                    <img
+                      src={unionStationLogo}
+                      alt="Union Station"
+                      className="h-auto w-12 rounded bg-white p-0.5"
+                    />
+                  ) : (
+                    <BrandLogo className="h-auto w-10" />
+                  )}
                 </span>
               ) : (
                 <img
