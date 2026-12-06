@@ -67,6 +67,11 @@ const eventSpaces = [
   },
 ];
 
+const archiveGalleryPhotos = import.meta.glob<string>(
+  "../assets/union-station-gallery/*.jpg",
+  { eager: true, query: "?url", import: "default" },
+);
+
 const photoStories = [
   ...eventSpaces.map((space) => ({
     id: `venue-${space.name}`,
@@ -74,6 +79,14 @@ const photoStories = [
     image: space.image,
     description: space.description,
   })),
+  ...Object.entries(archiveGalleryPhotos)
+    .sort(([first], [second]) => first.localeCompare(second))
+    .map(([path, image], index) => ({
+      id: path,
+      title: `Union Station view ${String(index + 1).padStart(2, "0")}`,
+      image,
+      description: "Landscape photograph of the Union Station venue.",
+    })),
   ...tours["union-station"].spaces.map((space) => ({
     id: space.id,
     title: space.name,
