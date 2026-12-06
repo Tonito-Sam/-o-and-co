@@ -68,21 +68,18 @@ const eventSpaces = [
 ];
 
 const photoStories = [
-  {
-    title: "Long-table dining",
-    image: "/union-station/event-dining.jpg",
-    description: "A welcoming table makes it easy for guests to settle in and connect.",
-  },
-  {
-    title: "A garden-side gathering",
-    image: "/union-station/garden-patio.jpg",
-    description: "Bring an outdoor moment into the flow of a company event or celebration.",
-  },
-  {
-    title: "A room with a sense of occasion",
-    image: "/union-station/grand-hall.jpg",
-    description: "Distinctive details and flexible layouts create a memorable backdrop.",
-  },
+  ...eventSpaces.map((space) => ({
+    id: `venue-${space.name}`,
+    title: space.name,
+    image: space.image,
+    description: space.description,
+  })),
+  ...tours["union-station"].spaces.map((space) => ({
+    id: space.id,
+    title: space.name,
+    image: space.image,
+    description: space.description,
+  })),
 ];
 
 const journalNotes = [
@@ -127,6 +124,7 @@ function UnionStationEventsPage() {
           alt="An elegant event space at Union Station"
           className="absolute inset-0 -z-20 h-full w-full object-cover"
           fetchPriority="high"
+          style={{ filter: "brightness(1.03) contrast(1.05) saturate(1.08)" }}
         />
         <div className="absolute inset-0 -z-10 bg-gradient-to-r from-black/80 via-black/55 to-black/20" />
         <div className="absolute inset-0 -z-10 bg-gradient-to-t from-black/55 via-transparent to-black/25" />
@@ -150,7 +148,7 @@ function UnionStationEventsPage() {
             onClick={() => setQuoteOpen(true)}
             className="bg-[#d6b77a] text-[#201e1b] hover:bg-[#e2c995]"
           >
-            Plan an event <ArrowRight className="ml-2 size-4" />
+            Book Union Station <ArrowRight className="ml-2 size-4" />
           </Button>
         </header>
 
@@ -236,7 +234,7 @@ function UnionStationEventsPage() {
                     src={space.image}
                     alt={space.name}
                     loading="lazy"
-                    className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
+                    className="h-full w-full object-cover brightness-[1.03] contrast-[1.05] saturate-[1.08] transition duration-500 group-hover:scale-[1.04]"
                   />
                 </div>
                 <div className="p-5">
@@ -263,20 +261,20 @@ function UnionStationEventsPage() {
             <p className="text-xs font-medium uppercase tracking-[0.2em] text-[#e2c995]">A look around</p>
             <h2 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">Picture the occasion.</h2>
             <p className="mt-3 leading-7 text-white/70">
-              Explore the room settings and outdoor details that make each gathering feel like its own.
+              Explore every landscape view of Union Station, from the event spaces to the finer details.
             </p>
           </div>
-          <div className="grid auto-rows-[190px] gap-3 sm:grid-cols-2 lg:auto-rows-[230px] lg:grid-cols-4">
-            {photoStories.map((story, index) => (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {photoStories.map((story) => (
               <figure
-                key={story.title}
-                className={`group relative overflow-hidden rounded-lg ${index === 0 ? "sm:row-span-2" : ""}`}
+                key={story.id}
+                className="group relative aspect-[4/3] overflow-hidden rounded-lg"
               >
                 <img
                   src={story.image}
                   alt={story.title}
                   loading="lazy"
-                  className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-105"
+                  className="absolute inset-0 h-full w-full object-cover brightness-[1.03] contrast-[1.05] saturate-[1.08] transition duration-700 group-hover:scale-105"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
                 <figcaption className="absolute inset-x-0 bottom-0 p-5">
@@ -328,7 +326,7 @@ function UnionStationEventsPage() {
             src="/union-station/garden-patio.jpg"
             alt="Garden Patio at Union Station"
             loading="lazy"
-            className="h-72 w-full object-cover md:h-full"
+            className="h-72 w-full object-cover brightness-[1.03] contrast-[1.05] saturate-[1.08] md:h-full"
           />
           <div className="flex flex-col justify-center p-7 sm:p-10 lg:p-14">
             <p className="text-xs font-medium uppercase tracking-[0.2em] text-[#76582b]">Your event, your way</p>
