@@ -26,6 +26,7 @@ import { BranchContactCards } from "@/components/welcome/BranchContactCards";
 import { WhyOfficeAndCo } from "@/components/welcome/WhyOfficeAndCo";
 import bryanstonImg from "@/assets/space-bryanston.jpg";
 import {
+  WELCOME_HERO_CAPTION_INTERVAL_MS,
   heroCaptions,
   setWelcomeVideoPlaybackSpeed,
   welcomeSlides,
@@ -305,7 +306,7 @@ function Hero({
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(
       () => setActiveCaptionIndex((index) => (index + 1) % heroCaptions.length),
-      6500,
+      WELCOME_HERO_CAPTION_INTERVAL_MS,
     );
     return () => window.clearInterval(timer);
   }, []);
@@ -356,7 +357,7 @@ function Hero({
         <div className="absolute inset-0 -z-20">
           {welcomeSlides.map((item, index) => {
             const active = index === activeSlide;
-            const className = `absolute inset-0 h-full w-full object-cover transition-[opacity,transform] duration-1000 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+            const className = `absolute inset-0 h-full w-full object-cover transition-[opacity,transform] duration-[1800ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
               active ? "scale-100 opacity-100" : "scale-[1.06] opacity-0"
             }`;
 
@@ -401,7 +402,7 @@ function Hero({
                 initial={{ opacity: 0, y: 22, filter: "blur(10px)" }}
                 animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
                 exit={{ opacity: 0, y: -16, filter: "blur(8px)" }}
-                transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
                 className="font-display text-3xl sm:text-5xl md:text-5xl lg:text-7xl font-semibold tracking-tight max-w-3xl leading-[1.02] text-balance"
               >
                 {heroCaption}

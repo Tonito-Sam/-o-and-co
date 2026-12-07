@@ -23,6 +23,7 @@ import { branches } from "@/lib/mock";
 import { tours, type Tour } from "@/lib/tours";
 import { toast } from "sonner";
 import {
+  WELCOME_HERO_CAPTION_INTERVAL_MS,
   heroCaptions,
   setWelcomeVideoPlaybackSpeed,
   welcomeSlides,
@@ -112,7 +113,7 @@ export function MobileHome({
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(
       () => setActiveCaptionIndex((index) => (index + 1) % heroCaptions.length),
-      6500,
+      WELCOME_HERO_CAPTION_INTERVAL_MS,
     );
     return () => window.clearInterval(timer);
   }, []);
@@ -172,7 +173,7 @@ export function MobileHome({
         <div className="absolute inset-0 -z-20">
           {welcomeSlides.map((slide, index) => {
             const active = index === activeSlide;
-            const className = `absolute inset-0 h-full w-full object-cover transition-[opacity,transform] duration-1000 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+            const className = `absolute inset-0 h-full w-full object-cover transition-[opacity,transform] duration-[1800ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
               active ? "scale-100 opacity-100" : "scale-[1.06] opacity-0"
             }`;
             return (
@@ -225,7 +226,7 @@ export function MobileHome({
               initial={{ opacity: 0, y: 18, filter: "blur(8px)" }}
               animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
               exit={{ opacity: 0, y: -14, filter: "blur(6px)" }}
-              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
               className="font-display text-[clamp(1.75rem,7.5vw,2.4rem)] font-semibold leading-[1.02] tracking-tight text-balance"
             >
               {heroCaption}
