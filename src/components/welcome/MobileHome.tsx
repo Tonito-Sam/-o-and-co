@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -69,6 +69,9 @@ export function MobileHome({
   const heroRef = useRef<HTMLElement>(null);
   const heroSoundtrackRef = useRef<HTMLAudioElement>(null);
   const [soundtrackPlaying, setSoundtrackPlaying] = useState(false);
+  const handleHeroVideoRef = useCallback((video: HTMLVideoElement | null) => {
+    if (video) setWelcomeVideoPlaybackSpeed(video);
+  }, []);
   const liveBranches = branches.filter(
     (branch) => branch.status === "live" && (branch.name === "Kyalami" || branch.name === "Rosebank"),
   );
@@ -186,6 +189,7 @@ export function MobileHome({
                 loop
                 muted
                 playsInline
+                ref={handleHeroVideoRef}
                 preload={active ? "auto" : "none"}
                 className={className}
                 style={{ filter: "brightness(1.06) contrast(1.2) saturate(1.4)" }}

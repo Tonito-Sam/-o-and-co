@@ -1,6 +1,6 @@
 // src/routes/welcome.tsx
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -300,6 +300,9 @@ function Hero({
   const [soundtrackPlaying, setSoundtrackPlaying] = useState(false);
   const soundtrackRef = useRef<HTMLAudioElement>(null);
   const heroRef = useRef<HTMLElement>(null);
+  const handleHeroVideoRef = useCallback((video: HTMLVideoElement | null) => {
+    if (video) setWelcomeVideoPlaybackSpeed(video);
+  }, []);
   const heroCaption = heroCaptions[activeCaptionIndex];
 
   useEffect(() => {
@@ -371,6 +374,7 @@ function Hero({
                 loop
                 muted
                 playsInline
+                ref={handleHeroVideoRef}
                 preload={active ? "auto" : "none"}
                 className={className}
                 style={{ filter: "brightness(1.06) contrast(1.2) saturate(1.4)" }}
