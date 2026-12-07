@@ -2,7 +2,7 @@ import welcomeKyalamiVideo from "../../../welcomemedia/office_co_kyalami_timelap
 
 export type WelcomeSlide = { src: string; alt: string };
 
-export const WELCOME_HERO_VIDEO_PLAYBACK_RATE = 0.7;
+export const WELCOME_HERO_VIDEO_PLAYBACK_RATE = 0.4;
 export const WELCOME_HERO_CAPTION_INTERVAL_MS = 8500;
 
 export function setWelcomeVideoPlaybackSpeed(video: HTMLVideoElement) {
