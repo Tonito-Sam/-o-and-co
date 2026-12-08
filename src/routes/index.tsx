@@ -112,6 +112,11 @@ function Dashboard() {
       void navigate({ to: "/procurement", search: { view: "dashboard" }, replace: true });
     }
   }, [navigate, role.id]);
+  useEffect(() => {
+    if (role.id === "branch-receptionist") {
+      void navigate({ to: "/reception", search: { view: "dashboard" }, replace: true });
+    }
+  }, [navigate, role.id]);
 
   useEffect(() => {
     const currentDate = new Date();
@@ -153,6 +158,7 @@ function Dashboard() {
   const lastInvoice = tenantInvoices[0];
 
   if (role.id === "procurement") return <WorkspaceLoadingScreen />;
+  if (role.id === "branch-receptionist") return <WorkspaceLoadingScreen />;
   if (isOrganizationDashboard) {
     return <OrganizationOverview greetingState={greetingState} firstName={firstName} />;
   }

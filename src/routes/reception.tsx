@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { CalendarDays, Copy, LoaderCircle, RefreshCw, UserRound, Users } from "lucide-react";
@@ -15,7 +15,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { useRole } from "@/lib/role-context";
 
 export const Route = createFileRoute("/reception")({
-  head: () => ({ meta: [{ title: "Visitor Management — WorkspaceOS" }] }),
+  head: () => ({ meta: [{ title: "Reception Dashboard — WorkspaceOS" }] }),
   validateSearch: (search: Record<string, unknown>): { view: "dashboard" | "visitors" | "bookings" } => ({
     view: search.view === "visitors" || search.view === "bookings" ? search.view : "dashboard",
   }),
@@ -92,6 +92,15 @@ const dateTime = (value: string) =>
     dateStyle: "medium",
     timeStyle: "short",
   });
+
+const timeRange = (startsAt: string, endsAt: string) =>
+  `${new Date(startsAt).toLocaleTimeString("en-ZA", {
+    hour: "2-digit",
+    minute: "2-digit",
+  })} – ${new Date(endsAt).toLocaleTimeString("en-ZA", {
+    hour: "2-digit",
+    minute: "2-digit",
+  })}`;
 
 const errorMessage = (cause: unknown, fallback: string) => {
   if (cause instanceof Error) return cause.message;
@@ -235,6 +244,14 @@ function Reception() {
     "superadmin",
   ].includes(role.id);
   const currentView = isTenant && view === "dashboard" ? "visitors" : view;
+  const today = localDate(new Date());
+  const todayDate = new Date(`${today}T00:00:00`);
+  const weekStartDate = new Date(todayDate);
+  weekStartDate.setDate(todayDate.getDate() - ((todayDate.getDay() + 6) % 7));
+  const weekEndDate = new Date(weekStartDate);
+  weekEndDate.setDate(weekStartDate.getDate() + 6);
+  const dashboardFromDate = localDate(weekStartDate);
+  const dashboardToDate = localDate(weekEndDate);
   const showVisitors = currentView === "dashboard" || currentView === "visitors";
   const showSchedule = canManageReception &&
     (currentView === "dashboard" || currentView === "bookings");
@@ -373,12 +390,14 @@ function Reception() {
   }, [assignedBranchIds, canManageReception, isTenant, role.branch, role.id, roleLoading]);
 
   useEffect(() => {
-    if (roleLoading || !branchId || !fromDate || !toDate || (!isTenant && !canManageReception)) {
+    const queryFromDate = currentView === "dashboard" ? dashboardFromDate : fromDate;
+    const queryToDate = currentView === "dashboard" ? dashboardToDate : toDate;
+    if (roleLoading || !branchId || !queryFromDate || !queryToDate || (!isTenant && !canManageReception)) {
       setVisitors([]);
       setSchedule([]);
       return;
     }
-    if (toDate < fromDate) {
+    if (queryToDate < queryFromDate) {
       setError("The end date must be on or after the start date.");
       return;
     }
@@ -392,14 +411,14 @@ function Reception() {
     setError("");
     const visitorsRequest = supabase.rpc("list_reception_visitors", {
       p_branch_id: isTenant ? null : branchId,
-      p_from: fromDate,
-      p_to: toDate,
+      p_from: queryFromDate,
+      p_to: queryToDate,
     });
     const scheduleRequest = canManageReception
       ? supabase.rpc("get_reception_schedule", {
           p_branch_id: branchId,
-          p_from: fromDate,
-          p_to: toDate,
+          p_from: queryFromDate,
+          p_to: queryToDate,
         })
       : Promise.resolve({ data: [], error: null });
     void Promise.all([visitorsRequest, scheduleRequest])
@@ -419,7 +438,18 @@ function Reception() {
     return () => {
       active = false;
     };
-  }, [branchId, canManageReception, fromDate, isTenant, refreshKey, roleLoading, toDate]);
+  }, [
+    branchId,
+    canManageReception,
+    currentView,
+    dashboardFromDate,
+    dashboardToDate,
+    fromDate,
+    isTenant,
+    refreshKey,
+    roleLoading,
+    toDate,
+  ]);
 
   const submitVisitor = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -598,6 +628,27 @@ function Reception() {
     setRefreshKey((key) => key + 1);
   };
 
+  const visitorsToday = visitors
+    .filter((visitor) => visitor.visit_date === today && visitor.status !== "cancelled")
+    .sort((left, right) => left.starts_at.localeCompare(right.starts_at));
+  const expectedVisitorsToday = visitorsToday.filter((visitor) => visitor.status === "registered");
+  const checkedInToday = visitorsToday.filter((visitor) => visitor.status === "checked_in");
+  const visitorsThisWeek = visitors.filter(
+    (visitor) =>
+      visitor.visit_date >= dashboardFromDate &&
+      visitor.visit_date <= dashboardToDate &&
+      visitor.status !== "cancelled",
+  );
+  const bookingsToday = schedule
+    .filter((entry) => localDate(new Date(entry.starts_at)) === today)
+    .sort((left, right) => left.starts_at.localeCompare(right.starts_at));
+  const bookingsThisWeek = schedule.filter((entry) => {
+    const bookingDate = localDate(new Date(entry.starts_at));
+    return bookingDate >= dashboardFromDate && bookingDate <= dashboardToDate;
+  });
+  const visibleVisitors = currentView === "dashboard" ? visitorsToday : visitors;
+  const visibleSchedule = currentView === "dashboard" ? bookingsToday : schedule;
+
   if (roleLoading) return null;
   if (!isTenant && !canManageReception) {
     return (
@@ -619,7 +670,7 @@ function Reception() {
             ? "Visitors"
             : currentView === "bookings"
               ? "Bookings & availability"
-              : "Visitor Management"
+              : "Reception Dashboard"
         }
         description={
           isTenant
@@ -628,7 +679,19 @@ function Reception() {
               ? "Pre-register tenant guests, record walk-ins, and manage check-ins."
               : currentView === "bookings"
                 ? "View boardroom time slots and full-day office bookings in one shared schedule."
-                : "Manage arrivals and see today's visitors and upcoming space bookings."
+                : "A live view of today’s arrivals, active check-ins, and branch bookings."
+        }
+        actions={
+          currentView === "dashboard" && canManageReception ? (
+            <div className="flex flex-wrap gap-2">
+              <Button asChild size="sm">
+                <Link to="/reception" search={{ view: "visitors" }}>Manage visitors</Link>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link to="/reception" search={{ view: "bookings" }}>Full schedule</Link>
+              </Button>
+            </div>
+          ) : undefined
         }
       />
 
@@ -655,33 +718,41 @@ function Reception() {
             </select>
           </div>
         )}
-        <div className="space-y-2">
-          <Label htmlFor="reception-from-date">From</Label>
-          <Input id="reception-from-date" type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="reception-to-date">To</Label>
-          <Input id="reception-to-date" type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} />
-        </div>
+        {currentView !== "dashboard" && (
+          <>
+            <div className="space-y-2">
+              <Label htmlFor="reception-from-date">From</Label>
+              <Input id="reception-from-date" type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="reception-to-date">To</Label>
+              <Input id="reception-to-date" type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} />
+            </div>
+          </>
+        )}
         <Button type="button" size="icon" variant="outline" aria-label="Refresh reception data" onClick={() => setRefreshKey((key) => key + 1)}>
           <RefreshCw className="size-4" />
         </Button>
       </div>
 
       {currentView === "dashboard" && (
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Card className="p-4">
-            <p className="text-sm text-muted-foreground">Visitors in selected period</p>
-            <p className="mt-2 text-2xl font-semibold">{visitors.length}</p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-sm text-muted-foreground">Currently checked in</p>
-            <p className="mt-2 text-2xl font-semibold">{visitors.filter((visitor) => visitor.status === "checked_in").length}</p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-sm text-muted-foreground">Bookings in selected period</p>
-            <p className="mt-2 text-2xl font-semibold">{schedule.length}</p>
-          </Card>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {[
+            { label: "Visitors today", value: visitorsToday.length, note: "Arrivals scheduled or completed" },
+            { label: "Expected arrivals", value: expectedVisitorsToday.length, note: "Still due to check in" },
+            { label: "Checked in now", value: checkedInToday.length, note: "Currently on site today" },
+            { label: "Visitors this week", value: visitorsThisWeek.length, note: "Monday through Sunday" },
+            { label: "Bookings today", value: bookingsToday.length, note: "Rooms and office spaces" },
+            { label: "Bookings this week", value: bookingsThisWeek.length, note: "Monday through Sunday" },
+          ].map((metric) => (
+            <Card key={metric.label} className="p-5">
+              <p className="text-sm font-medium text-muted-foreground">{metric.label}</p>
+              <p className="mt-2 text-3xl font-semibold tabular-nums">
+                {loading ? "—" : metric.value}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">{metric.note}</p>
+            </Card>
+          ))}
         </div>
       )}
 
@@ -806,7 +877,7 @@ function Reception() {
         </Card>
       ) : null}
 
-      {showVisitors && !isTenant ? (
+      {currentView === "visitors" && !isTenant ? (
         <Card className="space-y-4 p-5">
           <div>
             <h2 className="font-display font-semibold">Verify a visitor pass</h2>
@@ -871,33 +942,39 @@ function Reception() {
         {showVisitors && <Card className="overflow-hidden">
           <div className="flex flex-wrap items-end justify-between gap-3 border-b p-5">
             <div>
-              <h2 className="font-display font-semibold">Visitors</h2>
-              <p className="mt-1 text-xs text-muted-foreground">Pre-registered guests and reception walk-ins.</p>
+              <h2 className="font-display font-semibold">
+                {currentView === "dashboard" ? "Today’s expected visitors" : "Visitors"}
+              </h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {currentView === "dashboard"
+                  ? "Arrival time, host, and check-in status for today."
+                  : "Pre-registered guests and reception walk-ins."}
+              </p>
             </div>
           </div>
           {loading ? (
             <div className="flex items-center gap-2 p-5 text-sm text-muted-foreground">
               <LoaderCircle className="size-4 animate-spin" /> Loading visitors…
             </div>
-          ) : visitors.length ? (
+          ) : visibleVisitors.length ? (
             <ul className="divide-y">
-              {visitors.map((visitor) => (
+              {visibleVisitors.map((visitor) => (
                 <li key={visitor.id} className="space-y-2 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <p className="font-medium">{visitor.visitor_name}</p>
                       <p className="text-xs text-muted-foreground">
                         {visitor.visitor_company || visitor.organization_name || "Visitor"}
-                        {" · "}
-                        {visitor.host_name}
                       </p>
+                      <p className="mt-1 text-sm">Visiting {visitor.host_name}</p>
                     </div>
                     <Badge variant={visitor.status === "checked_in" ? "default" : visitor.status === "cancelled" ? "secondary" : "outline"}>
                       {visitor.status.replaceAll("_", " ")}
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {dateTime(visitor.starts_at)} – {new Date(visitor.ends_at).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })}
+                    {currentView === "dashboard" ? timeRange(visitor.starts_at, visitor.ends_at) : dateTime(visitor.starts_at)}
+                    {currentView !== "dashboard" ? ` – ${new Date(visitor.ends_at).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })}` : ""}
                     {visitor.visitor_email ? ` · ${visitor.visitor_email}` : ""}
                     {visitor.visitor_phone ? ` · ${visitor.visitor_phone}` : ""}
                   </p>
@@ -921,7 +998,9 @@ function Reception() {
               ))}
             </ul>
           ) : (
-            <p className="p-5 text-sm text-muted-foreground">No visitors in this date range.</p>
+            <p className="p-5 text-sm text-muted-foreground">
+              {currentView === "dashboard" ? "No visitors are scheduled for today." : "No visitors in this date range."}
+            </p>
           )}
         </Card>}
 
@@ -930,9 +1009,13 @@ function Reception() {
             <div className="flex items-center gap-3 border-b p-5">
               <CalendarDays className="size-5 text-brand" />
               <div>
-                <h2 className="font-display font-semibold">Shared bookings schedule</h2>
+                <h2 className="font-display font-semibold">
+                  {currentView === "dashboard" ? "Today’s bookings" : "Shared bookings schedule"}
+                </h2>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Boardroom time slots and full-day office bookings from both booking workflows.
+                  {currentView === "dashboard"
+                    ? "Boardroom time slots and full-day office bookings."
+                    : "Boardroom time slots and full-day office bookings from both booking workflows."}
                 </p>
               </div>
             </div>
@@ -940,9 +1023,9 @@ function Reception() {
               <div className="flex items-center gap-2 p-5 text-sm text-muted-foreground">
                 <LoaderCircle className="size-4 animate-spin" /> Loading schedule…
               </div>
-            ) : schedule.length ? (
+            ) : visibleSchedule.length ? (
               <ul className="divide-y">
-                {schedule.map((entry) => (
+                {visibleSchedule.map((entry) => (
                   <li key={`${entry.source}-${entry.booking_id}`} className="space-y-1.5 p-4">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
@@ -967,7 +1050,11 @@ function Reception() {
                 ))}
               </ul>
             ) : (
-              <p className="p-5 text-sm text-muted-foreground">No boardroom or office bookings in this date range.</p>
+              <p className="p-5 text-sm text-muted-foreground">
+                {currentView === "dashboard"
+                  ? "No boardroom or office bookings are scheduled for today."
+                  : "No boardroom or office bookings in this date range."}
+              </p>
             )}
           </Card>
         )}
