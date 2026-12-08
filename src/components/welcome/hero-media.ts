@@ -1,8 +1,8 @@
-import welcomeKyalamiVideo from "../../../welcomemedia/office_co_kyalami_timelapse_loop_v2.mp4";
+import welcomeKyalamiVideo from "../../../office_co_kyalami_transitions_loop.mp4";
 
 export type WelcomeSlide = { src: string; alt: string };
 
-export const WELCOME_HERO_VIDEO_PLAYBACK_RATE = 0.8;
+export const WELCOME_HERO_VIDEO_PLAYBACK_RATE = 1;
 export const WELCOME_HERO_CAPTION_INTERVAL_MS = 8500;
 
 export function setWelcomeVideoPlaybackSpeed(video: HTMLVideoElement) {
