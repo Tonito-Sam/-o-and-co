@@ -533,8 +533,8 @@ function ChooseYourNeed({ onOpenTour }: { onOpenTour: (id: Tour["id"]) => void }
             Pick a path and take a virtual tour of the actual spaces.
           </p>
         </div>
-        <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(22rem,0.85fr)]">
-          <div className="grid gap-3">
+        <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.3fr)_minmax(22rem,0.8fr)]">
+          <div className="grid gap-3 sm:grid-cols-2">
             {needs.map((n) => (
               <button
                 key={n.title}
