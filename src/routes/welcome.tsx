@@ -24,6 +24,7 @@ import { VirtualTour } from "@/components/VirtualTour";
 import { VirtualTourSelector } from "@/components/VirtualTourSelector";
 import { BranchContactCards } from "@/components/welcome/BranchContactCards";
 import { WhyOfficeAndCo } from "@/components/welcome/WhyOfficeAndCo";
+import { welcomeFaqs } from "@/components/welcome/faq-data";
 import bryanstonImg from "@/assets/space-bryanston.jpg";
 import {
   WELCOME_HERO_CAPTION_INTERVAL_MS,
@@ -44,7 +45,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { tours, type Tour } from "@/lib/tours";
 import { requestTourLandscape } from "@/lib/tour-orientation";
 import { formatUnionStationMenuRequirements } from "@/lib/union-station-menu";
-import welcomeSoundtrack from "../../welcomemedia/soundtracks/Aylex - Daydreams (freetouse.com).mp3";
+import { welcomeHeroSoundtrack } from "@/lib/soundtracks";
 
 export const Route = createFileRoute("/welcome")({
   head: () => ({
@@ -235,6 +236,7 @@ function SiteNav({ onOpenBooking }: { onOpenBooking: () => void }) {
           <a href="#locations" className="hover:text-foreground">Locations</a>
           <a href="#union-station" className="hover:text-foreground">Events</a>
           <a href="#proof" className="hover:text-foreground">Why us</a>
+          <Link to="/about-us" className="hover:text-foreground">About</Link>
           <a href="#book" className="hover:text-foreground">Book</a>
         </nav>
         <div className="hidden sm:flex items-center gap-2">
@@ -265,6 +267,7 @@ function SiteNav({ onOpenBooking }: { onOpenBooking: () => void }) {
           <a href="#locations" onClick={() => setOpen(false)} className="block text-sm py-1">Locations</a>
           <a href="#union-station" onClick={() => setOpen(false)} className="block text-sm py-1">Events</a>
           <a href="#proof" onClick={() => setOpen(false)} className="block text-sm py-1">Why us</a>
+          <Link to="/about-us" onClick={() => setOpen(false)} className="block text-sm py-1">About Office &amp; Co</Link>
           <a href="#book" onClick={() => setOpen(false)} className="block text-sm py-1">Book</a>
           <div className="flex gap-2 pt-2">
             <Button asChild variant="outline" size="sm" className="flex-1">
@@ -350,7 +353,7 @@ function Hero({
       <audio
         ref={soundtrackRef}
         className="hidden"
-        src={welcomeSoundtrack}
+        src={welcomeHeroSoundtrack}
         loop
         preload="none"
         onPlay={() => setSoundtrackPlaying(true)}
@@ -748,45 +751,27 @@ function UnionStationFeature({ onOpenTour, onOpenBooking }: { onOpenTour: () => 
 /* FAQ                                                                */
 /* ------------------------------------------------------------------ */
 function FAQ() {
-  const qs = [
-    {
-      q: "What can I see in the virtual tours?",
-      a: "Each branch has its own tour — Kyalami shows private offices and the boardroom, Rosebank shows shared space and meeting rooms, and Union Station shows the Grand Hall, Garden Patio and dining rooms. Click any room in the tour sidebar to jump to it.",
-    },
-    {
-      q: "Can I visit before deciding?",
-      a: "Yes. Book a visit and the team will arrange a walkthrough at your preferred branch.",
-    },
-    {
-      q: "How do I check availability and pricing?",
-      a: "Book a boardroom or day office, or enquire about an office available for lease. The branch team will confirm availability, pricing and terms.",
-    },
-    {
-      q: "Can I enquire about Union Station for an event?",
-      a: "Yes. Use the Union Station page to share your event brief and ask about venue options.",
-    },
-  ];
   return (
-    <section className="py-16 md:py-24 bg-muted/30 border-y">
+    <section id="faq" className="py-16 md:py-24 bg-muted/30 border-y">
       <div className="mx-auto max-w-3xl px-4 sm:px-6">
         <div className="text-center mb-10">
           <div className="text-[11px] uppercase tracking-[0.18em] text-brand font-medium mb-2">
             FAQ
           </div>
           <h2 className="font-display text-3xl md:text-4xl font-semibold">
-            Planning a visit?
+            Frequently Asked Questions…and Answers
           </h2>
         </div>
         <div className="space-y-3">
-          {qs.map((q) => (
-            <details key={q.q} className="card-soft p-5 group">
+          {welcomeFaqs.map((item) => (
+            <details key={item.question} className="card-soft p-5 group">
               <summary className="font-medium cursor-pointer flex justify-between items-center gap-3">
-                {q.q}
+                {item.question}
                 <span className="text-muted-foreground group-open:rotate-45 transition-transform">
                   +
                 </span>
               </summary>
-              <p className="text-sm text-muted-foreground mt-2">{q.a}</p>
+              <p className="text-sm text-muted-foreground mt-2">{item.answer}</p>
             </details>
           ))}
         </div>
@@ -1795,7 +1780,15 @@ function Footer() {
         </div>
         <BranchContactCards className="grid gap-6 sm:grid-cols-2 lg:col-span-2" />
         {[
-          { t: "Company", l: ["About", "Careers", "Press", "Contact"] },
+          {
+            t: "Company",
+            l: [
+              { label: "About Office & Co", href: "/about-us" },
+              "Careers",
+              "Press",
+              "Contact",
+            ],
+          },
           {
             t: "Legal",
             l: [

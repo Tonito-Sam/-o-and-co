@@ -141,6 +141,7 @@ function isPublicRoute(pathname: string) {
     pathname.startsWith("/auth") ||
     pathname === "/welcome" ||
     pathname.startsWith("/welcome/") ||
+    pathname === "/about-us" ||
     pathname === "/privacy" ||
     pathname === "/terms" ||
     pathname === "/delete-account" ||

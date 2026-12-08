@@ -1,4 +1,6 @@
 import { ArrowRight } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { MonthlyInvoiceCard } from "@/components/welcome/MonthlyInvoiceCard";
 
 type WhyOfficeAndCoProps = {
   sectionId: string;
@@ -26,7 +28,7 @@ export function WhyOfficeAndCo({
       <div className="pointer-events-none absolute -left-32 top-0 size-[28rem] rounded-full bg-amber-300/10 blur-[120px]" />
       <div className="pointer-events-none absolute -right-32 bottom-0 size-[28rem] rounded-full bg-cyan-400/10 blur-[120px]" />
 
-      <div className="relative mx-auto max-w-6xl px-6 py-24 sm:py-32">
+      <div className="relative mx-auto max-w-7xl px-5 py-16 sm:px-8 sm:py-24">
         <div className="flex items-center gap-3">
           <span className="h-px w-10 bg-gradient-to-r from-amber-200/80 to-transparent" />
           <span className="text-xs font-medium uppercase tracking-[0.28em] text-amber-200/80">
@@ -34,55 +36,52 @@ export function WhyOfficeAndCo({
           </span>
         </div>
 
-        <h2
-          id={`${sectionId}-heading`}
-          className="mt-6 max-w-3xl font-display text-4xl font-medium leading-[1.08] tracking-tight sm:text-5xl md:text-6xl"
-        >
-          Room to focus.{" "}
-          <span className="bg-gradient-to-r from-amber-100 via-white to-cyan-100 bg-clip-text text-transparent">
-            Space to bring people together.
-          </span>
-        </h2>
-
-        <p className="mt-6 max-w-2xl text-base leading-relaxed text-white/60 sm:text-lg">
-          Private offices and meeting rooms in Kyalami and Rosebank, with Union Station for company
-          gatherings and events.
-        </p>
-
-        <div className="mt-16 grid gap-10 md:grid-cols-[1.1fr_0.9fr] md:gap-16">
+        <div className="mt-8 grid items-center gap-10 lg:grid-cols-[1fr_0.9fr] lg:gap-16">
           <div>
-            <p className="font-display text-2xl font-medium leading-snug tracking-tight text-white sm:text-3xl">
-              Spaces that inspire dreams to come alive.
+            <h2
+              id={`${sectionId}-heading`}
+              className="max-w-2xl font-display text-4xl font-medium leading-[1.08] tracking-tight sm:text-5xl md:text-6xl"
+            >
+              Why Office &amp; Co.{" "}
+              <span className="bg-gradient-to-r from-amber-100 via-white to-cyan-100 bg-clip-text text-transparent">
+                is Your Ideal Business Space
+              </span>
+            </h2>
+            <p className="mt-6 max-w-xl text-base leading-relaxed text-white/70 sm:text-lg">
+              Discover the perfect blend of functionality and sophistication with Office &amp; Co.
+              Our spaces are designed to fuel productivity, creativity, and growth.
             </p>
-            <p className="mt-5 max-w-xl text-sm leading-relaxed text-white/55 sm:text-base">
-              Every corner is designed for ideas to take root — quiet rooms for deep focus, open
-              rooms for bold thinking, and gathering spaces where collaboration turns into momentum.
-              This is where innovation finds its address.
+            <p className="mt-4 max-w-xl text-sm leading-relaxed text-white/50 sm:text-base">
+              Find a dedicated office or meeting space in Kyalami or Rosebank, or bring your team
+              together for an event at Union Station.
             </p>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <a
+                href={locationsHref}
+                className="group inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-medium text-black transition hover:bg-white/90"
+              >
+                Explore locations
+                <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+              </a>
+              <button
+                type="button"
+                onClick={onOpenTourSelector}
+                className="inline-flex items-center gap-2 rounded-full border border-white/20 px-5 py-3 text-sm font-medium text-white/85 transition hover:border-white/40 hover:text-white"
+              >
+                Take a virtual tour
+              </button>
+              <Link
+                to="/about-us"
+                className="inline-flex items-center gap-2 px-2 py-3 text-sm font-medium text-amber-100 transition hover:text-white"
+              >
+                About Office &amp; Co <ArrowRight className="size-4" />
+              </Link>
+            </div>
           </div>
-
-          <div className="space-y-6">
-            <blockquote className="border-l border-amber-200/30 pl-5">
-              <p className="font-display text-lg italic leading-snug text-white/85">
-                “The spaces we inhabit shape the thoughts we dare to have.”
-              </p>
-              <footer className="mt-2 text-xs uppercase tracking-[0.2em] text-white/40">
-                A belief we build by
-              </footer>
-            </blockquote>
-
-            <blockquote className="border-l border-cyan-200/30 pl-5">
-              <p className="font-display text-lg italic leading-snug text-white/85">
-                “Build a room worth dreaming in — the work will follow.”
-              </p>
-              <footer className="mt-2 text-xs uppercase tracking-[0.2em] text-white/40">
-                Office &amp; Co
-              </footer>
-            </blockquote>
-          </div>
+          <MonthlyInvoiceCard />
         </div>
 
-        <div className="mt-20 grid gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10 sm:grid-cols-3">
+        <div className="mt-14 grid gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10 sm:grid-cols-3">
           {stats.map((stat) => (
             <div
               key={stat.label}
@@ -99,22 +98,6 @@ export function WhyOfficeAndCo({
           ))}
         </div>
 
-        <div className="mt-14 flex flex-wrap items-center gap-4">
-          <a
-            href={locationsHref}
-            className="group inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-medium text-black transition hover:bg-white/90"
-          >
-            Explore the branches
-            <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-          </a>
-          <button
-            type="button"
-            onClick={onOpenTourSelector}
-            className="inline-flex items-center gap-2 rounded-full border border-white/15 px-6 py-3 text-sm font-medium text-white/80 transition hover:border-white/40 hover:text-white"
-          >
-            Take a virtual tour
-          </button>
-        </div>
       </div>
     </section>
   );

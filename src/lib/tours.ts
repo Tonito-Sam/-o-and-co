@@ -1,6 +1,4 @@
-import kyalamiSoundtrack from "../../welcomemedia/soundtracks/Aylex - Okay Energy (freetouse.com).mp3";
-import rosebankSoundtrack from "../../welcomemedia/soundtracks/Dagored - Urban Timelapse (freetouse.com).mp3";
-import unionStationSoundtrack from "../../welcomemedia/soundtracks/Aylex - Summer Sound (freetouse.com).mp3";
+import { tourSoundtracks } from "./soundtracks";
 
 export type SpaceCategory = "office" | "meeting" | "shared" | "event" | "reception" | "workspace";
 
@@ -105,7 +103,7 @@ const kyalami: Tour = {
   tagline: "Private offices, boardrooms and shared space.",
   address: "Kyalami Business Park, Midrand",
   coverImage: photoUrl(kyalamiPhotos, "_IGN3172"),
-  soundtrack: kyalamiSoundtrack,
+  soundtrack: tourSoundtracks.kyalami,
   spaces: [
     {
       id: "kyalami-reception",
@@ -173,7 +171,7 @@ const rosebank: Tour = {
   tagline: "Private offices and shared workspace in Rosebank.",
   address: "Rosebank, Johannesburg",
   coverImage: photoUrl(rosebankPhotos, "rosebank-cover-enhanced"),
-  soundtrack: rosebankSoundtrack,
+  soundtrack: tourSoundtracks.rosebank,
   spaces: [
     {
       id: "rosebank-lounge",
@@ -249,7 +247,7 @@ const unionStation: Tour = {
   tagline: "A distinctive venue for company events.",
   address: "Johannesburg",
   coverImage: unionStationGalleryPhotoUrl("_IGN3329"),
-  soundtrack: unionStationSoundtrack,
+  soundtrack: tourSoundtracks["union-station"],
   spaces: [
     {
       id: "us-grand-hall",

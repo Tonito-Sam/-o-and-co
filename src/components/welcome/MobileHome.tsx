@@ -19,6 +19,7 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { BranchContactCards } from "@/components/welcome/BranchContactCards";
 import { WhyOfficeAndCo } from "@/components/welcome/WhyOfficeAndCo";
+import { welcomeFaqs } from "@/components/welcome/faq-data";
 import { branches } from "@/lib/mock";
 import { tours, type Tour } from "@/lib/tours";
 import { toast } from "sonner";
@@ -29,7 +30,7 @@ import {
   welcomeSlides,
 } from "@/components/welcome/hero-media";
 import { HeroVideoTreatment } from "@/components/welcome/HeroVideoTreatment";
-import welcomeSoundtrack from "../../../welcomemedia/soundtracks/Aylex - Daydreams (freetouse.com).mp3";
+import { welcomeHeroSoundtrack } from "@/lib/soundtracks";
 
 type BookingTab = "tour" | "space" | "lease";
 
@@ -40,21 +41,6 @@ type MobileHomeProps = {
   onOpenUnionBooking: () => void;
   isOverlayOpen: boolean;
 };
-
-const mobileFAQs = [
-  {
-    question: "Can I visit before deciding?",
-    answer: "Yes. Book a visit and the branch team will arrange a walkthrough.",
-  },
-  {
-    question: "How do I check availability and pricing?",
-    answer: "Book a boardroom or day office, or enquire about offices currently available for lease.",
-  },
-  {
-    question: "Can I enquire about Union Station?",
-    answer: "Yes. Share your event brief and the team will discuss venue options with you.",
-  },
-];
 
 export function MobileHome({
   onOpenTour,
@@ -167,7 +153,7 @@ export function MobileHome({
         <audio
           ref={heroSoundtrackRef}
           className="hidden"
-          src={welcomeSoundtrack}
+          src={welcomeHeroSoundtrack}
           loop
           preload="none"
           onPlay={() => setSoundtrackPlaying(true)}
@@ -447,10 +433,12 @@ export function MobileHome({
       <section className="border-y bg-muted/30 px-5 py-9">
         <div className="mb-4">
           <div className="text-[10px] font-medium uppercase tracking-[0.18em] text-brand">FAQ</div>
-          <h2 className="mt-1 font-display text-xl font-semibold">Planning a visit?</h2>
+          <h2 className="mt-1 font-display text-xl font-semibold">
+            Frequently Asked Questions…and Answers
+          </h2>
         </div>
         <div className="space-y-2.5">
-          {mobileFAQs.map((item) => (
+          {welcomeFaqs.map((item) => (
             <details key={item.question} className="card-soft rounded-xl p-4">
               <summary className="cursor-pointer list-none pr-5 text-sm font-medium marker:hidden">
                 {item.question}
@@ -473,6 +461,7 @@ export function MobileHome({
         <div className="mt-5 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
           <a href="#mobile-locations" className="underline-offset-4 hover:underline">Locations</a>
           <a href="#mobile-events" className="underline-offset-4 hover:underline">Events</a>
+          <Link to="/about-us" className="underline-offset-4 hover:underline">About Office &amp; Co</Link>
           <Link to="/auth/sign-in" className="underline-offset-4 hover:underline">Portal login</Link>
         </div>
         <p className="mt-5 text-[10px] text-muted-foreground">
