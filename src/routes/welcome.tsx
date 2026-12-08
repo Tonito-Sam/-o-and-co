@@ -630,7 +630,6 @@ function Locations({ onOpenTour, onOpenBooking }: {
                     </Button>
                     <Button
                       size="sm"
-                      className="bg-[#3f472e] text-white hover:bg-[#303923]"
                       onClick={() => onOpenBooking(b.name, "tour")}
                     >
                       Book a visit <ArrowRight className="size-3.5 ml-1" />
@@ -1300,7 +1299,6 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
-              className="bg-[#3f472e] text-white hover:bg-[#303923]"
               onClick={() => onOpenBooking(initialBranch, "tour")}
             >
               Book a visit
@@ -1851,7 +1849,7 @@ function Footer() {
             rel="noopener noreferrer"
             className="underline underline-offset-2 hover:text-foreground"
           >
-            MFT Solutions — Digital Infrastructure Architects
+            MFT Solutions
           </a>{" "}
           -{" "}
           <a

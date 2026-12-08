@@ -33,7 +33,7 @@ export const Route = createFileRoute("/about")({
 function AboutOfficeAndCoPage() {
   return (
     <main className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-40 border-b border-[#e5e9e1] bg-background/90 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
           <Link to="/welcome" className="flex items-center gap-2.5">
             <span className="grid size-9 place-items-center rounded-lg bg-primary">
@@ -58,24 +58,24 @@ function AboutOfficeAndCoPage() {
               About
             </Link>
           </nav>
-          <Button asChild size="sm" className="bg-[#3f472e] text-white hover:bg-[#303923]">
+          <Button asChild size="sm">
             <a href="/welcome#book">Book a visit</a>
           </Button>
         </div>
       </header>
 
-      <section className="overflow-hidden border-b border-[#e5e9e1] bg-[#f2f4ee]">
+      <section className="overflow-hidden border-b border-border bg-muted/30">
         <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-24 lg:grid-cols-[1.05fr_0.95fr]">
           <div className="max-w-2xl">
-            <p className="inline-flex items-center gap-2 rounded-full border border-[#dce3d6] bg-white/80 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#52635d]">
+            <p className="inline-flex items-center gap-2 rounded-full border border-border bg-white/80 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
               <Sparkles className="size-3.5 text-[#9a7436]" />
               About Office &amp; Co
             </p>
             <h1 className="mt-6 font-display text-4xl font-semibold leading-[1.04] tracking-tight sm:text-5xl lg:text-6xl">
               Shaping the future
-              <span className="mt-1 block text-[#52635d]">of workspaces.</span>
+              <span className="mt-1 block text-primary">of workspaces.</span>
             </h1>
-            <p className="mt-5 text-lg font-medium text-[#52635d]">
+            <p className="mt-5 text-lg font-medium text-primary">
               Unique Office Space Solutions
             </p>
             <p className="mt-4 max-w-xl leading-7 text-muted-foreground">
@@ -90,16 +90,16 @@ function AboutOfficeAndCoPage() {
               Let us help you find the perfect office space to support your business success.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
-              <Button asChild className="bg-[#3f472e] text-white hover:bg-[#303923]">
+              <Button asChild>
                 <a href="/welcome#book">
                   Contact Us <ArrowRight className="ml-2 size-4" />
                 </a>
               </Button>
-              <Button asChild variant="outline" className="border-[#d7ddd2] bg-white/70">
+              <Button asChild variant="outline" className="border-input bg-white/70">
                 <a href="/welcome#choose">Explore our spaces</a>
               </Button>
             </div>
-            <div className="mt-8 flex flex-wrap gap-x-5 gap-y-2 text-xs text-[#667064]">
+            <div className="mt-8 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
               {["Kyalami (Midrand)", "Rosebank", "Cape Town"].map((location) => (
                 <span key={location} className="inline-flex items-center gap-1.5">
                   <MapPin className="size-3.5 text-[#9a7436]" />
@@ -110,8 +110,8 @@ function AboutOfficeAndCoPage() {
           </div>
           <div className="relative mx-auto w-full max-w-[600px]">
             <div className="absolute -right-5 -top-5 size-32 rounded-full bg-[#d5b16b]/40 blur-3xl" />
-            <div className="absolute -bottom-6 -left-5 size-40 rounded-full bg-[#52635d]/20 blur-3xl" />
-            <div className="relative overflow-hidden rounded-[2rem] border border-white bg-white p-2 shadow-[0_30px_90px_-45px_rgba(35,47,37,0.5)]">
+            <div className="absolute -bottom-6 -left-5 size-40 rounded-full bg-primary/10 blur-3xl" />
+            <div className="relative overflow-hidden rounded-[2rem] border border-white bg-white p-2 shadow-xl">
               <img
                 src="/kyalami/hero-boardroom.jpg"
                 alt="A bright, glass-walled Office & Co meeting space"
@@ -119,10 +119,10 @@ function AboutOfficeAndCoPage() {
                 fetchPriority="high"
               />
               <div className="absolute bottom-5 left-5 right-5 rounded-2xl border border-white/60 bg-white/90 p-4 shadow-lg backdrop-blur sm:bottom-7 sm:left-7 sm:right-7">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#798173]">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                   Space to work, meet and grow
                 </p>
-                <p className="mt-1 font-display text-lg font-semibold text-[#303923]">
+                <p className="mt-1 font-display text-lg font-semibold text-foreground">
                   Built around the way your business works.
                 </p>
               </div>
@@ -131,7 +131,7 @@ function AboutOfficeAndCoPage() {
         </div>
       </section>
 
-      <section className="border-b border-[#e5e9e1] bg-white px-4 py-16 sm:px-6 sm:py-24">
+      <section className="border-b border-border bg-white px-4 py-16 sm:px-6 sm:py-24">
         <div className="mx-auto grid max-w-7xl items-center gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
           <div className="max-w-xl">
             <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#9a7436]">
@@ -155,7 +155,7 @@ function AboutOfficeAndCoPage() {
               </strong>
               , all wrapped into one seamless invoice.
             </p>
-            <Button asChild className="mt-6 bg-[#3f472e] text-white hover:bg-[#303923]">
+            <Button asChild className="mt-6">
               <a href="/welcome#book">
                 Talk to our team <ArrowRight className="ml-2 size-4" />
               </a>
@@ -165,10 +165,10 @@ function AboutOfficeAndCoPage() {
         </div>
       </section>
 
-      <section className="bg-[#f5f6f2] px-4 py-16 sm:px-6 sm:py-24">
+      <section className="bg-muted/30 px-4 py-16 sm:px-6 sm:py-24">
         <div className="mx-auto grid max-w-7xl items-center gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
           <div className="relative">
-            <div className="overflow-hidden rounded-[2rem] border border-white bg-white p-3 shadow-[0_25px_70px_-45px_rgba(35,47,37,0.5)]">
+            <div className="overflow-hidden rounded-[2rem] border border-white bg-white p-3 shadow-xl">
               <img
                 src={mindsImage}
                 alt="The minds behind Office & Co"
@@ -176,7 +176,7 @@ function AboutOfficeAndCoPage() {
                 className="aspect-[4/3] w-full rounded-[1.4rem] object-contain p-4"
               />
             </div>
-            <span className="absolute -bottom-4 right-5 rounded-full border border-[#e2e8dd] bg-white px-4 py-2 text-xs font-medium text-[#52635d] shadow-sm sm:right-8">
+            <span className="absolute -bottom-4 right-5 rounded-full border border-border bg-white px-4 py-2 text-xs font-medium text-primary shadow-sm sm:right-8">
               Experience in the business of design
             </span>
           </div>
@@ -187,7 +187,7 @@ function AboutOfficeAndCoPage() {
             <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
               The Minds Behind Office &amp; Co.
             </h2>
-            <p className="mt-4 text-lg font-medium text-[#52635d]">
+            <p className="mt-4 text-lg font-medium text-primary">
               Experience in the business of design
             </p>
             <p className="mt-5 leading-7 text-muted-foreground">
@@ -206,7 +206,7 @@ function AboutOfficeAndCoPage() {
         </div>
       </section>
 
-      <section className="border-y border-[#e5e9e1] bg-white px-4 py-16 sm:px-6 sm:py-24">
+      <section className="border-y border-border bg-white px-4 py-16 sm:px-6 sm:py-24">
         <div className="mx-auto grid max-w-7xl items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">
           <div className="max-w-2xl">
             <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#9a7436]">
@@ -214,9 +214,9 @@ function AboutOfficeAndCoPage() {
             </p>
             <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
               Green today,
-              <span className="block text-[#52635d]">greener tomorrow.</span>
+              <span className="block text-primary">greener tomorrow.</span>
             </h2>
-            <p className="mt-5 font-medium text-[#3f472e]">“Green Today, Greener Tomorrow.”</p>
+            <p className="mt-5 font-medium text-primary">“Green Today, Greener Tomorrow.”</p>
             <p className="mt-4 leading-7 text-muted-foreground">
               Sustainability is at the heart of everything we do at Office &amp; Co. We are
               committed to creating workspaces that are not only productive but also
@@ -232,16 +232,16 @@ function AboutOfficeAndCoPage() {
               src={sustainabilityImage}
               alt="Office & Co's commitment to sustainability"
               loading="lazy"
-              className="aspect-[5/4] w-full rounded-[2rem] object-cover shadow-[0_25px_70px_-45px_rgba(35,47,37,0.5)]"
+              className="aspect-[5/4] w-full rounded-[2rem] object-cover shadow-xl"
             />
-            <div className="absolute bottom-4 left-4 rounded-xl border border-white/50 bg-white/90 px-4 py-3 text-xs font-medium text-[#3f472e] shadow-sm backdrop-blur sm:bottom-6 sm:left-6">
+            <div className="absolute bottom-4 left-4 rounded-xl border border-white/50 bg-white/90 px-4 py-3 text-xs font-medium text-primary shadow-sm backdrop-blur sm:bottom-6 sm:left-6">
               Thoughtful spaces. Lighter footprint.
             </div>
           </div>
         </div>
       </section>
 
-      <section className="overflow-hidden bg-[#303923] px-4 py-16 text-white sm:px-6 sm:py-24">
+      <section className="overflow-hidden bg-primary px-4 py-16 text-primary-foreground sm:px-6 sm:py-24">
         <div className="mx-auto grid max-w-7xl items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">
           <div className="max-w-2xl">
             <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#e7d5a5]">
@@ -261,7 +261,11 @@ function AboutOfficeAndCoPage() {
               success. Join our community and experience a workspace designed for your business’s
               growth.
             </p>
-            <Button asChild className="mt-7 bg-[#e1c47e] text-[#303923] hover:bg-[#edd79f]">
+            <Button
+              asChild
+              variant="outline"
+              className="mt-7 border-white/40 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+            >
               <a href="/welcome#book">
                 Find your workspace <ArrowRight className="ml-2 size-4" />
               </a>
@@ -279,7 +283,7 @@ function AboutOfficeAndCoPage() {
         </div>
       </section>
 
-      <footer className="border-t border-[#e5e9e1] bg-background px-4 py-10 sm:px-6">
+      <footer className="border-t border-border bg-background px-4 py-10 sm:px-6">
         <div className="mx-auto grid max-w-7xl gap-8 md:grid-cols-[1fr_2fr]">
           <div>
             <Link to="/welcome" className="inline-flex items-center gap-3">
@@ -295,7 +299,7 @@ function AboutOfficeAndCoPage() {
           </div>
           <BranchContactCards className="grid gap-6 sm:grid-cols-2" />
         </div>
-        <div className="mx-auto mt-8 flex max-w-7xl flex-wrap items-center justify-between gap-3 border-t border-[#e5e9e1] pt-5 text-xs text-muted-foreground">
+        <div className="mx-auto mt-8 flex max-w-7xl flex-wrap items-center justify-between gap-3 border-t border-border pt-5 text-xs text-muted-foreground">
           <span>© {new Date().getFullYear()} Office &amp; Co Group</span>
           <span>
             Powered by{" "}
@@ -305,7 +309,7 @@ function AboutOfficeAndCoPage() {
               rel="noopener noreferrer"
               className="underline underline-offset-2 hover:text-foreground"
             >
-              MFT Solutions — Digital Infrastructure Architects
+              MFT Solutions
             </a>{" "}
             -{" "}
             <a

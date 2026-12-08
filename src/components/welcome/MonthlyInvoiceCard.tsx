@@ -11,9 +11,9 @@ export function MonthlyInvoiceCard() {
   return (
     <figure
       aria-label="One monthly invoice: office rental, electricity, high-speed internet and cleaning"
-      className="mx-auto w-full max-w-[480px] overflow-hidden rounded-[1.75rem] border border-[#e0e5dc] bg-white shadow-[0_28px_90px_-45px_rgba(35,47,37,0.55)]"
+      className="mx-auto w-full max-w-[480px] overflow-hidden rounded-[1.75rem] border border-border bg-white shadow-xl"
     >
-      <div className="bg-[#3f472e] px-6 py-6 text-white sm:px-7 sm:py-7">
+      <div className="bg-primary px-6 py-6 text-primary-foreground sm:px-7 sm:py-7">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#e7d5a5]">
@@ -31,21 +31,21 @@ export function MonthlyInvoiceCard() {
         </div>
       </div>
       <div className="p-5 sm:p-6">
-        <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#777f71]">
+        <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
           Included in your monthly bill
         </p>
         <ul className="grid gap-3 sm:grid-cols-2">
           {inclusions.map(({ label, Icon }) => (
             <li
               key={label}
-              className="flex min-h-[76px] items-center gap-3 rounded-2xl border border-[#e9ede6] bg-[#f8f9f6] p-3"
+              className="flex min-h-[76px] items-center gap-3 rounded-2xl border border-border bg-muted/30 p-3"
             >
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#e8eee1] text-[#3f472e]">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
                 <Icon aria-hidden="true" className="size-5" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium text-[#31392f]">{label}</span>
-                <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#687454]">
+                <span className="block text-sm font-medium text-foreground">{label}</span>
+                <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-[0.08em] text-primary">
                   <Check aria-hidden="true" className="size-3" />
                   Included
                 </span>
@@ -53,12 +53,12 @@ export function MonthlyInvoiceCard() {
             </li>
           ))}
         </ul>
-        <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-[#f1f3eb] px-4 py-4">
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-muted px-4 py-4">
           <span>
-            <span className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-[#777f71]">
+            <span className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
               Clear. Predictable. Simple.
             </span>
-            <span className="mt-1 block font-display text-base font-semibold text-[#31392f]">
+            <span className="mt-1 block font-display text-base font-semibold text-foreground">
               One simple monthly bill.
             </span>
           </span>

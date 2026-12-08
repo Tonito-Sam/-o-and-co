@@ -481,7 +481,7 @@ export function MobileHome({
             rel="noopener noreferrer"
             className="underline underline-offset-2"
           >
-            MFT Solutions — Digital Infrastructure Architects
+            MFT Solutions
           </a>{" "}
           -{" "}
           <a
