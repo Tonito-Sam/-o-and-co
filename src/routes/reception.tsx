@@ -1,13 +1,21 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
-import { CalendarDays, Copy, LoaderCircle, RefreshCw, UserRound, Users } from "lucide-react";
+import { CalendarDays, Copy, LoaderCircle, Plus, RefreshCw, UserRound, Users } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,6 +31,16 @@ export const Route = createFileRoute("/reception")({
 });
 
 type Branch = { id: string; name: string };
+type BookableSpace = {
+  id: string;
+  branch_id: string;
+  branch_name: string;
+  space_name: string;
+  category: string;
+  status: string;
+  capacity: number | null;
+  can_request: boolean;
+};
 type Visitor = {
   id: string;
   branch_id: string;
@@ -245,6 +263,9 @@ function Reception() {
   ].includes(role.id);
   const currentView = isTenant && view === "dashboard" ? "visitors" : view;
   const today = localDate(new Date());
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const tomorrowDate = localDate(tomorrow);
   const todayDate = new Date(`${today}T00:00:00`);
   const weekStartDate = new Date(todayDate);
   weekStartDate.setDate(todayDate.getDate() - ((todayDate.getDay() + 6) % 7));
@@ -259,6 +280,21 @@ function Reception() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchId, setBranchId] = useState("");
   const [fromDate, setFromDate] = useState(() => localDate(new Date()));
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [bookableSpaces, setBookableSpaces] = useState<BookableSpace[]>([]);
+  const [bookableSpacesLoading, setBookableSpacesLoading] = useState(false);
+  const [bookableSpacesError, setBookableSpacesError] = useState("");
+  const [bookingSpaceId, setBookingSpaceId] = useState("");
+  const [bookingDate, setBookingDate] = useState(today);
+  const [bookingStart, setBookingStart] = useState("09:00");
+  const [bookingEnd, setBookingEnd] = useState("10:00");
+  const [bookingContactName, setBookingContactName] = useState("");
+  const [bookingContactEmail, setBookingContactEmail] = useState("");
+  const [bookingContactPhone, setBookingContactPhone] = useState("");
+  const [bookingCompany, setBookingCompany] = useState("");
+  const [bookingGuests, setBookingGuests] = useState("1");
+  const [bookingNotes, setBookingNotes] = useState("");
+  const [bookingSubmitting, setBookingSubmitting] = useState(false);
   const [toDate, setToDate] = useState(() => {
     const date = new Date();
     date.setDate(date.getDate() + 14);
@@ -388,6 +424,51 @@ function Reception() {
       active = false;
     };
   }, [assignedBranchIds, canManageReception, isTenant, role.branch, role.id, roleLoading]);
+
+  useEffect(() => {
+    if (!bookingOpen || !branchId || !canManageReception) {
+      setBookableSpaces([]);
+      setBookableSpacesError("");
+      return;
+    }
+
+    let active = true;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setBookableSpacesError("Workspace booking is not configured.");
+      return;
+    }
+
+    setBookableSpaces([]);
+    setBookableSpacesLoading(true);
+    setBookableSpacesError("");
+    setBookingSpaceId("");
+    void (async () => {
+      try {
+        const { data, error: spacesError } = await supabase.rpc("get_public_booking_spaces");
+        if (!active) return;
+        if (spacesError) throw spacesError;
+        const spaces = (data ?? []) as BookableSpace[];
+        setBookableSpaces(
+          spaces.filter(
+            (space) =>
+              space.branch_id === branchId &&
+              space.can_request &&
+              space.status === "shared" &&
+              ["meeting_room", "office"].includes(space.category),
+          ),
+        );
+      } catch (cause) {
+        if (active) setBookableSpacesError(errorMessage(cause, "Could not load bookable spaces."));
+      } finally {
+        if (active) setBookableSpacesLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [bookingOpen, branchId, canManageReception]);
 
   useEffect(() => {
     const queryFromDate = currentView === "dashboard" ? dashboardFromDate : fromDate;
@@ -628,6 +709,73 @@ function Reception() {
     setRefreshKey((key) => key + 1);
   };
 
+  const selectedBookingSpace = bookableSpaces.find((space) => space.id === bookingSpaceId);
+  const isFullDayBooking = selectedBookingSpace?.category === "office";
+
+  const submitBooking = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedBookingSpace) {
+      toast.error("Choose a bookable boardroom or day office.");
+      return;
+    }
+
+    const startsAt = isFullDayBooking ? "00:00" : bookingStart;
+    const endsAt = isFullDayBooking ? "23:59" : bookingEnd;
+    const startsAtDate = new Date(`${bookingDate}T${startsAt}:00`);
+    const endsAtDate = new Date(`${bookingDate}T${endsAt}:00`);
+    if (Number.isNaN(startsAtDate.getTime()) || Number.isNaN(endsAtDate.getTime())) {
+      toast.error("Choose a valid booking date and time.");
+      return;
+    }
+    if (startsAtDate <= new Date()) {
+      toast.error("The booking must start in the future.");
+      return;
+    }
+    if (endsAtDate <= startsAtDate) {
+      toast.error("The end time must be after the start time.");
+      return;
+    }
+    if (!isFullDayBooking && endsAtDate.getTime() - startsAtDate.getTime() > 12 * 60 * 60 * 1000) {
+      toast.error("A boardroom booking cannot exceed 12 hours.");
+      return;
+    }
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      toast.error("Workspace booking is not configured.");
+      return;
+    }
+
+    setBookingSubmitting(true);
+    try {
+      const { data, error: bookingError } = await supabase.rpc("create_public_facility_request", {
+        p_space_id: selectedBookingSpace.id,
+        p_request_type: "space",
+        p_contact_name: bookingContactName.trim(),
+        p_contact_email: bookingContactEmail.trim(),
+        p_contact_phone: bookingContactPhone.trim(),
+        p_company_name: bookingCompany.trim(),
+        p_booking_date: bookingDate,
+        p_starts_at: startsAt,
+        p_ends_at: endsAt,
+        p_guests: Number(bookingGuests),
+        p_notes: bookingNotes.trim() || null,
+      });
+      if (bookingError) throw bookingError;
+
+      const request = data as { reference: string };
+      setFromDate(bookingDate);
+      setToDate(bookingDate);
+      setRefreshKey((key) => key + 1);
+      setBookingOpen(false);
+      toast.success(`Booking request ${request.reference} submitted for staff approval.`);
+    } catch (cause) {
+      toast.error(errorMessage(cause, "Could not submit the booking request."));
+    } finally {
+      setBookingSubmitting(false);
+    }
+  };
+
   const visitorsToday = visitors
     .filter((visitor) => visitor.visit_date === today && visitor.status !== "cancelled")
     .sort((left, right) => left.starts_at.localeCompare(right.starts_at));
@@ -691,9 +839,210 @@ function Reception() {
                 <Link to="/reception" search={{ view: "bookings" }}>Full schedule</Link>
               </Button>
             </div>
+          ) : currentView === "bookings" && canManageReception ? (
+            <Button size="sm" onClick={() => setBookingOpen(true)} disabled={!branchId}>
+              <Plus className="mr-2 size-4" /> Add booking
+            </Button>
           ) : undefined
         }
       />
+
+      {currentView === "bookings" && canManageReception && (
+        <Dialog open={bookingOpen} onOpenChange={setBookingOpen}>
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Add a boardroom or day-office booking</DialogTitle>
+              <DialogDescription>
+                Submit a request for a tenant or customer. The selected space and time will be sent to staff for review.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={(event) => void submitBooking(event)} className="space-y-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="reception-booking-branch">Branch</Label>
+                  <select
+                    id="reception-booking-branch"
+                    required
+                    value={branchId}
+                    onChange={(event) => setBranchId(event.target.value)}
+                    className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                  >
+                    {branches.map((branch) => (
+                      <option key={branch.id} value={branch.id}>{branch.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="reception-booking-space">Boardroom or day office</Label>
+                  <select
+                    id="reception-booking-space"
+                    required
+                    value={bookingSpaceId}
+                    onChange={(event) => {
+                      const space = bookableSpaces.find((item) => item.id === event.target.value);
+                      setBookingSpaceId(event.target.value);
+                      if (space?.category === "office") {
+                        setBookingStart("00:00");
+                        setBookingEnd("23:59");
+                        if (bookingDate <= today) setBookingDate(tomorrowDate);
+                      } else if (space) {
+                        setBookingStart("09:00");
+                        setBookingEnd("10:00");
+                      }
+                    }}
+                    disabled={bookableSpacesLoading || bookableSpaces.length === 0}
+                    className="h-10 w-full rounded-md border bg-background px-3 text-sm disabled:opacity-60"
+                  >
+                    <option value="">
+                      {bookableSpacesLoading ? "Loading available spaces…" : "Select a space"}
+                    </option>
+                    {bookableSpaces.map((space) => (
+                      <option key={space.id} value={space.id}>
+                        {space.category === "office" ? "Day office" : "Boardroom"} · {space.space_name}
+                        {space.capacity ? ` · Up to ${space.capacity} people` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {bookableSpacesError ? (
+                  <p role="alert" className="text-sm text-destructive sm:col-span-2">{bookableSpacesError}</p>
+                ) : null}
+                {!bookableSpacesLoading && !bookableSpacesError && bookableSpaces.length === 0 ? (
+                  <p className="text-sm text-muted-foreground sm:col-span-2">
+                    No shared bookable boardrooms or day offices are available at this branch.
+                  </p>
+                ) : null}
+                <div className="space-y-2">
+                  <Label htmlFor="reception-booking-date">Booking date</Label>
+                  <Input
+                    id="reception-booking-date"
+                    type="date"
+                    min={isFullDayBooking ? tomorrowDate : today}
+                    required
+                    value={bookingDate}
+                    onChange={(event) => setBookingDate(event.target.value)}
+                  />
+                </div>
+                {isFullDayBooking ? (
+                  <div className="flex items-end rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">
+                    Day offices are requested for the full selected date.
+                  </div>
+                ) : (
+                  <>
+                    <div className="space-y-2">
+                      <Label htmlFor="reception-booking-start">Start time</Label>
+                      <Input
+                        id="reception-booking-start"
+                        type="time"
+                        required
+                        value={bookingStart}
+                        onChange={(event) => setBookingStart(event.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="reception-booking-end">End time</Label>
+                      <Input
+                        id="reception-booking-end"
+                        type="time"
+                        required
+                        value={bookingEnd}
+                        onChange={(event) => setBookingEnd(event.target.value)}
+                      />
+                    </div>
+                  </>
+                )}
+                <div className="space-y-2">
+                  <Label htmlFor="reception-booking-company">Organization or company</Label>
+                  <Input
+                    id="reception-booking-company"
+                    required
+                    minLength={2}
+                    maxLength={160}
+                    value={bookingCompany}
+                    onChange={(event) => setBookingCompany(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="reception-booking-contact">Contact name</Label>
+                  <Input
+                    id="reception-booking-contact"
+                    required
+                    minLength={2}
+                    maxLength={160}
+                    value={bookingContactName}
+                    onChange={(event) => setBookingContactName(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="reception-booking-email">Contact email</Label>
+                  <Input
+                    id="reception-booking-email"
+                    type="email"
+                    required
+                    maxLength={254}
+                    value={bookingContactEmail}
+                    onChange={(event) => setBookingContactEmail(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="reception-booking-phone">Contact phone</Label>
+                  <Input
+                    id="reception-booking-phone"
+                    type="tel"
+                    required
+                    minLength={5}
+                    maxLength={40}
+                    value={bookingContactPhone}
+                    onChange={(event) => setBookingContactPhone(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="reception-booking-guests">People / seats</Label>
+                  <Input
+                    id="reception-booking-guests"
+                    type="number"
+                    required
+                    min={1}
+                    max={selectedBookingSpace?.capacity ?? 1000}
+                    value={bookingGuests}
+                    onChange={(event) => setBookingGuests(event.target.value)}
+                  />
+                  {selectedBookingSpace?.capacity ? (
+                    <p className="text-xs text-muted-foreground">
+                      Capacity: {selectedBookingSpace.capacity} people.
+                    </p>
+                  ) : null}
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="reception-booking-notes">Notes (optional)</Label>
+                  <Textarea
+                    id="reception-booking-notes"
+                    rows={3}
+                    maxLength={2000}
+                    value={bookingNotes}
+                    onChange={(event) => setBookingNotes(event.target.value)}
+                  />
+                </div>
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setBookingOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={
+                    bookingSubmitting ||
+                    bookableSpacesLoading ||
+                    !selectedBookingSpace
+                  }
+                >
+                  {bookingSubmitting ? "Submitting…" : "Submit booking request"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
 
       {error && (
         <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
