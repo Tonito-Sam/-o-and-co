@@ -18,6 +18,7 @@ import {
 import { BrandLogo } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { BranchContactCards } from "@/components/welcome/BranchContactCards";
+import { MonthlyInvoiceCard } from "@/components/welcome/MonthlyInvoiceCard";
 import { WhyOfficeAndCo } from "@/components/welcome/WhyOfficeAndCo";
 import { welcomeFaqs } from "@/components/welcome/faq-data";
 import { branches } from "@/lib/mock";
@@ -302,7 +303,7 @@ export function MobileHome({
           <div className="text-[10px] font-medium uppercase tracking-[0.18em] text-brand">Find your space</div>
           <h2 className="mt-1 font-display text-xl font-semibold">What are you looking for?</h2>
         </div>
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid gap-2.5">
           {[
             { icon: Building2, label: "Private office", tour: "kyalami" as const },
             { icon: Users, label: "Shared workspace", tour: "rosebank" as const },
@@ -321,6 +322,14 @@ export function MobileHome({
               <span className="text-sm font-semibold">{item.label}</span>
             </button>
           ))}
+        </div>
+        <div className="mt-5 flex flex-col items-center gap-3">
+          <MonthlyInvoiceCard />
+          <Button asChild variant="outline" className="gap-2">
+            <Link to="/about">
+              Learn more <ArrowRight className="size-4" />
+            </Link>
+          </Button>
         </div>
       </section>
 
@@ -461,11 +470,28 @@ export function MobileHome({
         <div className="mt-5 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
           <a href="#mobile-locations" className="underline-offset-4 hover:underline">Locations</a>
           <a href="#mobile-events" className="underline-offset-4 hover:underline">Events</a>
-          <Link to="/about-us" className="underline-offset-4 hover:underline">About Office &amp; Co</Link>
+          <Link to="/about" className="underline-offset-4 hover:underline">About Office &amp; Co</Link>
           <Link to="/auth/sign-in" className="underline-offset-4 hover:underline">Portal login</Link>
         </div>
         <p className="mt-5 text-[10px] text-muted-foreground">
-          © {new Date().getFullYear()} Office &amp; Co Group · Made in Johannesburg.
+          © {new Date().getFullYear()} Office &amp; Co Group · Powered by{" "}
+          <a
+            href="https://mftsolutions.co.za/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2"
+          >
+            MFT Solutions — Digital Infrastructure Architects
+          </a>{" "}
+          -{" "}
+          <a
+            href="https://ggempire.co.za"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2"
+          >
+            GG Empire
+          </a>
         </p>
       </footer>
 

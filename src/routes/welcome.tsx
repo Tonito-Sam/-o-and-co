@@ -23,6 +23,7 @@ import { HeroVideoTreatment } from "@/components/welcome/HeroVideoTreatment";
 import { VirtualTour } from "@/components/VirtualTour";
 import { VirtualTourSelector } from "@/components/VirtualTourSelector";
 import { BranchContactCards } from "@/components/welcome/BranchContactCards";
+import { MonthlyInvoiceCard } from "@/components/welcome/MonthlyInvoiceCard";
 import { WhyOfficeAndCo } from "@/components/welcome/WhyOfficeAndCo";
 import { welcomeFaqs } from "@/components/welcome/faq-data";
 import bryanstonImg from "@/assets/space-bryanston.jpg";
@@ -236,7 +237,7 @@ function SiteNav({ onOpenBooking }: { onOpenBooking: () => void }) {
           <a href="#locations" className="hover:text-foreground">Locations</a>
           <a href="#union-station" className="hover:text-foreground">Events</a>
           <a href="#proof" className="hover:text-foreground">Why us</a>
-          <Link to="/about-us" className="hover:text-foreground">About</Link>
+          <Link to="/about" className="hover:text-foreground">About</Link>
           <a href="#book" className="hover:text-foreground">Book</a>
         </nav>
         <div className="hidden sm:flex items-center gap-2">
@@ -267,7 +268,7 @@ function SiteNav({ onOpenBooking }: { onOpenBooking: () => void }) {
           <a href="#locations" onClick={() => setOpen(false)} className="block text-sm py-1">Locations</a>
           <a href="#union-station" onClick={() => setOpen(false)} className="block text-sm py-1">Events</a>
           <a href="#proof" onClick={() => setOpen(false)} className="block text-sm py-1">Why us</a>
-          <Link to="/about-us" onClick={() => setOpen(false)} className="block text-sm py-1">About Office &amp; Co</Link>
+          <Link to="/about" onClick={() => setOpen(false)} className="block text-sm py-1">About Office &amp; Co</Link>
           <a href="#book" onClick={() => setOpen(false)} className="block text-sm py-1">Book</a>
           <div className="flex gap-2 pt-2">
             <Button asChild variant="outline" size="sm" className="flex-1">
@@ -532,23 +533,35 @@ function ChooseYourNeed({ onOpenTour }: { onOpenTour: (id: Tour["id"]) => void }
             Pick a path and take a virtual tour of the actual spaces.
           </p>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {needs.map((n) => (
-            <button
-              key={n.title}
-              onClick={() => onOpenTour(n.tour)}
-              className="group text-left card-soft p-6 hover:ring-2 hover:ring-brand/40 transition"
-            >
-              <div className="grid size-11 place-items-center rounded-xl bg-brand-soft text-brand mb-4">
-                <n.icon className="size-5" />
-              </div>
-              <div className="font-semibold">{n.title}</div>
-              <p className="text-sm text-muted-foreground mt-1">{n.desc}</p>
-              <div className="mt-4 text-sm font-medium text-brand flex items-center gap-1 group-hover:gap-2 transition-all">
-                {n.cta} <ArrowRight className="size-3.5" />
-              </div>
-            </button>
-          ))}
+        <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(22rem,0.85fr)]">
+          <div className="grid gap-3">
+            {needs.map((n) => (
+              <button
+                key={n.title}
+                onClick={() => onOpenTour(n.tour)}
+                className="group card-soft flex w-full items-start gap-4 p-5 text-left transition hover:ring-2 hover:ring-brand/40"
+              >
+                <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand">
+                  <n.icon className="size-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold">{n.title}</div>
+                  <p className="mt-1 text-sm text-muted-foreground">{n.desc}</p>
+                  <div className="mt-3 flex items-center gap-1 text-sm font-medium text-brand transition-all group-hover:gap-2">
+                    {n.cta} <ArrowRight className="size-3.5" />
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+          <aside className="flex flex-col items-center gap-4">
+            <MonthlyInvoiceCard />
+            <Button asChild variant="outline" className="gap-2">
+              <Link to="/about">
+                Learn more <ArrowRight className="size-4" />
+              </Link>
+            </Button>
+          </aside>
         </div>
       </div>
     </section>
@@ -615,7 +628,11 @@ function Locations({ onOpenTour, onOpenBooking }: {
                     <Button size="sm" variant="outline" onClick={() => onOpenTour(tour.id)}>
                       <Play className="mr-1.5 size-3.5" /> Virtual tour
                     </Button>
-                    <Button size="sm" onClick={() => onOpenBooking(b.name, "tour")}>
+                    <Button
+                      size="sm"
+                      className="bg-[#3f472e] text-white hover:bg-[#303923]"
+                      onClick={() => onOpenBooking(b.name, "tour")}
+                    >
                       Book a visit <ArrowRight className="size-3.5 ml-1" />
                     </Button>
                     <Button size="sm" variant="outline" onClick={() => onOpenBooking(b.name, "space")}>
@@ -1282,7 +1299,12 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
             <p className="mt-1 text-sm text-muted-foreground">Choose a branch and send your request to its team.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => onOpenBooking(initialBranch, "tour")}>Book a visit</Button>
+            <Button
+              className="bg-[#3f472e] text-white hover:bg-[#303923]"
+              onClick={() => onOpenBooking(initialBranch, "tour")}
+            >
+              Book a visit
+            </Button>
             <Button variant="outline" onClick={() => onOpenBooking(initialBranch, "space")}>Book a space</Button>
             <Button variant="outline" onClick={() => onOpenBooking(initialBranch, "lease")}>Lease office space</Button>
           </div>
@@ -1783,7 +1805,7 @@ function Footer() {
           {
             t: "Company",
             l: [
-              { label: "About Office & Co", href: "/about-us" },
+              { label: "About Office & Co", href: "/about" },
               "Careers",
               "Press",
               "Contact",
@@ -1821,7 +1843,26 @@ function Footer() {
       </div>
       <div className="mx-auto max-w-7xl px-4 sm:px-6 mt-10 pt-6 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
         <div>© {new Date().getFullYear()} Office &amp; Co Group · Anthony Manas, Group CEO</div>
-        <div>Made in Johannesburg.</div>
+        <div>
+          Powered by{" "}
+          <a
+            href="https://mftsolutions.co.za/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            MFT Solutions — Digital Infrastructure Architects
+          </a>{" "}
+          -{" "}
+          <a
+            href="https://ggempire.co.za"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            GG Empire
+          </a>
+        </div>
       </div>
     </footer>
   );
