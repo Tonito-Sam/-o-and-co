@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
+  ArrowLeft,
   CalendarDays,
   Check,
   Clock3,
@@ -9,12 +10,16 @@ import {
   LifeBuoy,
   LoaderCircle,
   MapPin,
+  MessageSquare,
+  Plus,
+  Send,
   ShoppingBag,
   UserRound,
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
+import { BookingCalendar } from "@/components/BookingCalendar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -25,7 +30,10 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { dispatchInvoiceEmail } from "@/lib/invoice-email";
 import { formatZAR } from "@/lib/mock";
 import { UnionStationBookingDialog } from "@/components/UnionStationBookingDialog";
-import { AvailableFacilitySpacesGallery } from "@/components/AvailableFacilitySpacesGallery";
+import {
+  AvailableFacilitySpacesGallery,
+  type BookableGallerySpace,
+} from "@/components/AvailableFacilitySpacesGallery";
 
 type Branch = { id: string; name: string; city: string | null; status: string };
 type OrganizationContext = { userId: string; organizationId: string; branchId: string };
@@ -445,16 +453,18 @@ export function OrganizationBookingsView() {
       space_name?: string;
       branch_name?: string;
       facility_space_category?: string;
+      isRoom?: boolean;
       included_hours_applied?: number;
       overage_amount_zar?: number;
       event_quote_amount_zar?: number | null;
     }>
   >([]);
-  const [includedHours, setIncludedHours] = useState(3);
+  const [includedHours, setIncludedHours] = useState(10);
   const [usedHours, setUsedHours] = useState(0);
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState("");
   const [overageRate, setOverageRate] = useState(450);
+  const [bookingsDisplay, setBookingsDisplay] = useState<"calendar" | "agenda">("calendar");
   const [availabilitySlots, setAvailabilitySlots] = useState<FacilityBookingSlot[]>([]);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilityError, setAvailabilityError] = useState("");
@@ -507,7 +517,7 @@ export function OrganizationBookingsView() {
           const [rooms, resourcesForOrg] = await Promise.all([
             supabase!
               .from("bookings")
-              .select("id,starts_at,ends_at,status,notes")
+              .select("id,branch_id,room_id,facility_space_id,space_name,starts_at,ends_at,status,notes,branches(name)")
               .eq("booked_by", context.userId)
               .order("starts_at", { ascending: false })
               .limit(20),
@@ -543,9 +553,22 @@ export function OrganizationBookingsView() {
           }
           if (active) {
             const completedFacilityBookings = facilityBookings.data ?? [];
+            const roomBookings = (rooms.data ?? [])
+              .filter((booking) => invoiceBookingIds.has(booking.id))
+              .map((booking) => {
+                const branchRelation = booking.branches;
+                const branch = Array.isArray(branchRelation) ? branchRelation[0] : branchRelation;
+                return {
+                  ...booking,
+                  space_name: booking.space_name ?? "Room booking",
+                  branch_name: branch?.name ?? undefined,
+                  facility_space_category: booking.room_id ? "meeting_room" : undefined,
+                  isRoom: Boolean(booking.room_id || booking.facility_space_id),
+                };
+              });
             setOwnBookings(
               [
-                ...(rooms.data ?? []).filter((booking) => invoiceBookingIds.has(booking.id)),
+                ...roomBookings,
                 ...(resourcesForOrg.data ?? []).filter((booking) =>
                   invoiceResourceIds.has(booking.id),
                 ),
@@ -559,6 +582,7 @@ export function OrganizationBookingsView() {
                     space_name: space?.name ?? "Meeting space",
                     facility_space_category: space?.category ?? "meeting_room",
                     branch_name: branch?.name ?? "Branch",
+                    isRoom: ["meeting_room", "office"].includes(space?.category ?? ""),
                   };
                 }),
               ].sort((a, b) => b.starts_at.localeCompare(a.starts_at)),
@@ -762,6 +786,44 @@ export function OrganizationBookingsView() {
     };
   }, [selectedAvailabilityResourceId, selectedAvailabilityResourceType, startsAt]);
 
+  const bookGallerySpace = async (space: BookableGallerySpace) => {
+    try {
+      const supabase = getSupabaseClient();
+      if (!supabase) throw new Error("Workspace data is not configured.");
+
+      if (space.category === "office" && space.status === "vacant") {
+        const { error: requestError } = await supabase.rpc("request_vacant_office_lease_quote", {
+          p_space_id: space.id,
+        });
+        if (requestError) throw requestError;
+        toast.success(`Lease quote requested for ${space.name}. The branch team will follow up.`);
+        return;
+      }
+
+      const branch = branches.find((item) => item.id === space.branch_id);
+      if (!branch) throw new Error("Could not match this space to a live branch.");
+      const branchResources = await getBranchResources(branch.id);
+      const resource = branchResources.find(
+        (item) => item.type === "facility_space" && item.id === space.id,
+      );
+      if (!resource) {
+        throw new Error("This space is not currently bookable online.");
+      }
+
+      setBranchId(branch.id);
+      setResources(branchResources);
+      setSelectedResourceId(resource.id);
+      document
+        .getElementById("booking-request-form")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      toast.success(`${space.name} selected. Choose a time to continue.`);
+    } catch (cause) {
+      toast.error(
+        cause instanceof Error ? cause.message : "Could not prepare this space for booking.",
+      );
+    }
+  };
+
   const submitBooking = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selectedResource) {
@@ -806,6 +868,7 @@ export function OrganizationBookingsView() {
             space_name: result.space_name,
             branch_name: branches.find((branch) => branch.id === branchId)?.name ?? "Branch",
             facility_space_category: result.space_category,
+            isRoom: ["meeting_room", "office"].includes(result.space_category),
             included_hours_applied: 0,
             overage_amount_zar: estimate,
             event_quote_amount_zar: null,
@@ -883,7 +946,7 @@ export function OrganizationBookingsView() {
     const [rooms, resourcesForOrg] = await Promise.all([
       supabaseAgain!
         .from("bookings")
-        .select("id,starts_at,ends_at,status,notes")
+        .select("id,branch_id,room_id,facility_space_id,space_name,starts_at,ends_at,status,notes,branches(name)")
         .eq("booked_by", context.userId)
         .order("starts_at", { ascending: false })
         .limit(20),
@@ -894,9 +957,21 @@ export function OrganizationBookingsView() {
         .order("starts_at", { ascending: false })
         .limit(20),
     ]);
+    const refreshedRoomBookings = (rooms.data ?? [])
+      .filter((booking) => ids.has(booking.id))
+      .map((booking) => {
+        const branchRelation = booking.branches;
+        const branch = Array.isArray(branchRelation) ? branchRelation[0] : branchRelation;
+        return {
+          ...booking,
+          space_name: booking.space_name ?? "Room booking",
+          branch_name: branch?.name ?? undefined,
+          facility_space_category: booking.room_id ? "meeting_room" : undefined,
+          isRoom: Boolean(booking.room_id || booking.facility_space_id),
+        };
+      });
     setOwnBookings(
-      [...(rooms.data ?? []), ...(resourcesForOrg.data ?? [])]
-        .filter((booking) => ids.has(booking.id))
+      [...refreshedRoomBookings, ...(resourcesForOrg.data ?? []).filter((booking) => ids.has(booking.id))]
         .sort((a, b) => b.starts_at.localeCompare(a.starts_at)),
     );
   };
@@ -955,6 +1030,20 @@ export function OrganizationBookingsView() {
     }
   };
 
+  const calendarBookings = ownBookings.map((booking) => ({
+    id: booking.id,
+    title: booking.space_name ?? "Meeting space",
+    startsAt: booking.starts_at,
+    endsAt: booking.ends_at,
+    status: booking.status,
+    branchName: booking.branch_name,
+    subtitle: booking.notes ?? undefined,
+    allDay: booking.facility_space_category === "office",
+    isRoom:
+      booking.isRoom ??
+      ["meeting_room", "office"].includes(booking.facility_space_category ?? ""),
+  }));
+
   return (
     <div className="mx-auto max-w-350">
       <PageHeader
@@ -962,7 +1051,7 @@ export function OrganizationBookingsView() {
         title="Bookings"
         description="Book available rooms and meeting spaces across live branches, and track your requests and reservations."
       />
-      <AvailableFacilitySpacesGallery />
+      <AvailableFacilitySpacesGallery onBookSpace={bookGallerySpace} />
       {error && (
         <p
           role="alert"
@@ -971,8 +1060,8 @@ export function OrganizationBookingsView() {
           {error}
         </p>
       )}
-      <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-        <Card className="p-5 md:p-7">
+      <div className={`grid gap-6 ${bookingsDisplay === "calendar" ? "grid-cols-1" : "lg:grid-cols-[1.05fr_0.95fr]"}`}>
+        <Card id="booking-request-form" className="scroll-mt-6 p-5 md:p-7">
           <h2 className="mb-5 font-display text-lg font-semibold">Request a booking</h2>
           {loading ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -1202,88 +1291,110 @@ export function OrganizationBookingsView() {
           )}
         </Card>
         <section>
-          <div className="mb-3 flex items-end justify-between">
+          <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-semibold">Your bookings</h2>
               <p className="mt-1 text-sm text-muted-foreground">
                 Recent requests and reservations.
               </p>
             </div>
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/billing">
-                Billing <Wallet className="ml-1 size-4" />
-              </Link>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={bookingsDisplay === "calendar" ? "default" : "outline"}
+                onClick={() => setBookingsDisplay("calendar")}
+              >
+                Calendar
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={bookingsDisplay === "agenda" ? "default" : "outline"}
+                onClick={() => setBookingsDisplay("agenda")}
+              >
+                Agenda
+              </Button>
+              <Button asChild variant="ghost" size="sm">
+                <Link to="/billing">
+                  Billing <Wallet className="ml-1 size-4" />
+                </Link>
+              </Button>
+            </div>
           </div>
-          <div className="divide-y border-y">
-            {ownBookings.map((booking) => (
-              <div key={booking.id} className="flex items-start justify-between gap-4 py-4">
-                <div>
-                  <p className="text-sm font-medium">
-                    {booking.space_name || booking.notes || "Facility booking"}
-                  </p>
-                  {booking.branch_name ? (
-                    <p className="text-xs text-muted-foreground">{booking.branch_name}</p>
-                  ) : null}
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {new Intl.DateTimeFormat("en", {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    }).format(new Date(booking.starts_at))}
-                    {" – "}
-                    {new Intl.DateTimeFormat("en", {
-                      timeStyle: "short",
-                    }).format(new Date(booking.ends_at))}
-                  </p>
-                  {booking.overage_amount_zar ? (
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {booking.status === "confirmed" ? "Overage charge" : "Estimated overage"}{" "}
-                      {formatZAR(booking.overage_amount_zar)}
+          {bookingsDisplay === "calendar" ? (
+            <BookingCalendar bookings={calendarBookings} loading={loading} />
+          ) : (
+            <div className="divide-y border-y">
+              {ownBookings.map((booking) => (
+                <div key={booking.id} className="flex items-start justify-between gap-4 py-4">
+                  <div>
+                    <p className="text-sm font-medium">
+                      {booking.space_name || booking.notes || "Facility booking"}
                     </p>
-                  ) : null}
-                  {booking.included_hours_applied ? (
+                    {booking.branch_name ? (
+                      <p className="text-xs text-muted-foreground">{booking.branch_name}</p>
+                    ) : null}
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {booking.included_hours_applied.toFixed(1)} included hours applied
+                      {new Intl.DateTimeFormat("en", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      }).format(new Date(booking.starts_at))}
+                      {" – "}
+                      {new Intl.DateTimeFormat("en", {
+                        timeStyle: "short",
+                      }).format(new Date(booking.ends_at))}
                     </p>
-                  ) : null}
-                  {booking.event_quote_amount_zar !== null &&
-                  booking.event_quote_amount_zar !== undefined ? (
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Event quote: {formatZAR(booking.event_quote_amount_zar)}
-                    </p>
-                  ) : null}
+                    {booking.overage_amount_zar ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {booking.status === "confirmed" ? "Overage charge" : "Estimated overage"}{" "}
+                        {formatZAR(booking.overage_amount_zar)}
+                      </p>
+                    ) : null}
+                    {booking.included_hours_applied ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {booking.included_hours_applied.toFixed(1)} included hours applied
+                      </p>
+                    ) : null}
+                    {booking.event_quote_amount_zar !== null &&
+                    booking.event_quote_amount_zar !== undefined ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Event quote: {formatZAR(booking.event_quote_amount_zar)}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-col items-end gap-2">
+                    <Badge variant={booking.status === "confirmed" ? "secondary" : "outline"}>
+                      {booking.status}
+                    </Badge>
+                    {booking.status === "quoted" &&
+                    booking.facility_space_category !== "meeting_room" ? (
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() => void respondToEventQuote(booking.id, true)}
+                          disabled={submitting}
+                        >
+                          Accept
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void respondToEventQuote(booking.id, false)}
+                          disabled={submitting}
+                        >
+                          Decline
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
-                <div className="flex flex-col items-end gap-2">
-                  <Badge variant={booking.status === "confirmed" ? "secondary" : "outline"}>
-                    {booking.status}
-                  </Badge>
-                  {booking.status === "quoted" &&
-                  booking.facility_space_category !== "meeting_room" ? (
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        onClick={() => void respondToEventQuote(booking.id, true)}
-                        disabled={submitting}
-                      >
-                        Accept
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void respondToEventQuote(booking.id, false)}
-                        disabled={submitting}
-                      >
-                        Decline
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            ))}
-            {!ownBookings.length && (
-              <p className="py-5 text-sm text-muted-foreground">No booking requests yet.</p>
-            )}
-          </div>
+              ))}
+              {!ownBookings.length && (
+                <p className="py-5 text-sm text-muted-foreground">No booking requests yet.</p>
+              )}
+            </div>
+          )}
         </section>
       </div>
     </div>
@@ -1295,12 +1406,17 @@ export function OrganizationSupportView() {
   const [ticketMessages, setTicketMessages] = useState<Record<string, TicketMessageRow[]>>({});
   const [viewerId, setViewerId] = useState("");
   const [branchId, setBranchId] = useState("");
+  const [selectedTicketId, setSelectedTicketId] = useState("");
+  const [showNewRequest, setShowNewRequest] = useState(false);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [reply, setReply] = useState("");
+  const [replyError, setReplyError] = useState("");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [sendingReply, setSendingReply] = useState(false);
   const [error, setError] = useState("");
-  const loadTickets = async () => {
+  const loadTickets = async (preferredTicketId?: string) => {
     const supabase = getSupabaseClient();
     if (!supabase) throw new Error("Workspace data is not configured.");
     const { data: user } = await supabase.auth.getUser();
@@ -1332,6 +1448,13 @@ export function OrganizationSupportView() {
     if (ticketError) throw ticketError;
     const ticketRows = (data ?? []) as TicketRow[];
     setTickets(ticketRows);
+    setSelectedTicketId(
+      (current) =>
+        ticketRows.find((ticket) => ticket.id === preferredTicketId)?.id ??
+        ticketRows.find((ticket) => ticket.id === current)?.id ??
+        ticketRows[0]?.id ??
+        "",
+    );
     if (!ticketRows.length) {
       setTicketMessages({});
       return;
@@ -1365,134 +1488,398 @@ export function OrganizationSupportView() {
   const submitTicket = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const supabase = getSupabaseClient();
-    if (!supabase) return;
-    const { data: user } = await supabase.auth.getUser();
-    if (!user.user) {
-      toast.error("Sign in to submit a request.");
+    if (!supabase) {
+      toast.error("The support service is unavailable. Try again later.");
       return;
     }
+
     setSubmitting(true);
-    const { error: insertError } = await supabase.from("support_tickets").insert({
-      branch_id: branchId,
-      raised_by: user.user.id,
-      subject: subject.trim(),
-      body: body.trim(),
-      priority: "medium",
-      status: "open",
-    });
-    setSubmitting(false);
-    if (insertError) {
-      toast.error(insertError.message);
+    try {
+      const { data: user, error: userError } = await supabase.auth.getUser();
+      if (userError || !user.user) {
+        toast.error(userError?.message ?? "Sign in to submit a request.");
+        return;
+      }
+      const { data, error: insertError } = await supabase
+        .from("support_tickets")
+        .insert({
+          branch_id: branchId,
+          raised_by: user.user.id,
+          subject: subject.trim(),
+          body: body.trim(),
+          priority: "medium",
+          status: "open",
+        })
+        .select("id")
+        .single();
+      if (insertError || !data) {
+        toast.error(insertError?.message ?? "Could not create the support request.");
+        return;
+      }
+      setSubject("");
+      setBody("");
+      setShowNewRequest(false);
+      toast.success("Support request submitted.");
+      try {
+        await loadTickets(data.id);
+      } catch (cause) {
+        setError(
+          cause instanceof Error
+            ? `Request submitted, but your requests could not be refreshed: ${cause.message}`
+            : "Request submitted, but your requests could not be refreshed.",
+        );
+      }
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "Could not submit the support request.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const submitReply = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const message = reply.trim();
+    if (!selectedTicket || !message) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setReplyError("The support service is unavailable. Try again later.");
       return;
     }
-    setSubject("");
-    setBody("");
-    await loadTickets();
-    toast.success("Support request submitted.");
+
+    setReplyError("");
+    setSendingReply(true);
+    try {
+      const { data: user, error: userError } = await supabase.auth.getUser();
+      if (userError || !user.user) {
+        setReplyError(userError?.message ?? "Sign in again to reply.");
+        return;
+      }
+      const { data, error: insertError } = await supabase
+        .from("support_ticket_messages")
+        .insert({ ticket_id: selectedTicket.id, author_id: user.user.id, message })
+        .select("id,ticket_id,author_id,message,created_at")
+        .single();
+      if (insertError) {
+        setReplyError(insertError.message);
+        return;
+      }
+      setTicketMessages((current) => ({
+        ...current,
+        [selectedTicket.id]: [...(current[selectedTicket.id] ?? []), data as TicketMessageRow],
+      }));
+      setReply("");
+      toast.success("Reply sent to Office & Co support.");
+    } catch (cause) {
+      setReplyError(cause instanceof Error ? cause.message : "Could not send your reply.");
+    } finally {
+      setSendingReply(false);
+    }
   };
+
+  const selectedTicket = tickets.find((ticket) => ticket.id === selectedTicketId) ?? null;
+  const selectedMessages = selectedTicket ? (ticketMessages[selectedTicket.id] ?? []) : [];
 
   return (
     <div className="mx-auto max-w-350">
       <PageHeader
         eyebrow="Your Office & Co workspace"
         title="Support"
-        description="Create a request and track updates from your branch team."
+        description="Chat with your branch team and follow every support request in one place."
+        actions={
+          <Button
+            type="button"
+            variant={showNewRequest ? "outline" : "default"}
+            onClick={() => setShowNewRequest((current) => !current)}
+          >
+            {showNewRequest ? <ArrowLeft className="size-4" /> : <Plus className="size-4" />}
+            {showNewRequest ? "Back to requests" : "New request"}
+          </Button>
+        }
       />
       {error && (
         <p role="alert" className="mb-4 text-sm text-destructive">
           {error}
         </p>
       )}
-      <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
-        <Card className="p-5 md:p-7">
-          <h2 className="mb-4 font-display text-lg font-semibold">New support request</h2>
-          <form onSubmit={submitTicket} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="support-subject">Subject</Label>
-              <Input
-                id="support-subject"
-                required
-                maxLength={180}
-                value={subject}
-                onChange={(event) => setSubject(event.target.value)}
-              />
+      <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
+        <div className="grid min-h-[600px] grid-cols-1 md:grid-cols-[minmax(240px,300px)_minmax(0,1fr)]">
+          <aside
+            className={`${selectedTicket || showNewRequest ? "hidden md:flex" : "flex"} min-h-0 flex-col border-r`}
+          >
+            <div className="border-b px-4 py-4">
+              <h2 className="font-display font-semibold">Your requests</h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {loading
+                  ? "Loading conversations…"
+                  : `${tickets.length} support ${tickets.length === 1 ? "request" : "requests"}`}
+              </p>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="support-description">What do you need help with?</Label>
-              <Textarea
-                id="support-description"
-                required
-                rows={6}
-                value={body}
-                onChange={(event) => setBody(event.target.value)}
-              />
-            </div>
-            <Button type="submit" disabled={!branchId || submitting} className="w-full">
-              {submitting ? "Submitting…" : "Submit request"}
-            </Button>
-          </form>
-        </Card>
-        <section>
-          <h2 className="mb-3 font-display text-lg font-semibold">Your requests</h2>
-          {loading ? (
-            <div className="flex items-center gap-2 py-5 text-sm text-muted-foreground">
-              <LoaderCircle className="size-4 animate-spin" />
-              Loading requests…
-            </div>
-          ) : (
-            <div className="divide-y border-y">
-              {tickets.map((ticket) => (
-                <div key={ticket.id} className="flex items-start justify-between gap-4 py-4">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{ticket.subject}</p>
-                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{ticket.body}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {ticket.reference ?? ticket.id.slice(0, 8)} ·{" "}
-                      {new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
-                        new Date(ticket.created_at),
-                      )}
-                    </p>
-                    {(ticketMessages[ticket.id]?.length ?? 0) > 0 && (
-                      <details className="mt-3 rounded-md border px-3 py-2">
-                        <summary className="cursor-pointer text-xs font-medium">
-                          Support replies ({ticketMessages[ticket.id].length})
-                        </summary>
-                        <div className="mt-3 space-y-3">
-                          {ticketMessages[ticket.id].map((message) => (
-                            <div key={message.id} className="border-t pt-2">
-                              <div className="text-[11px] font-medium">
-                                {message.author_id === viewerId ? "You" : "Office & Co support"}
-                              </div>
-                              <p className="mt-1 whitespace-pre-wrap text-xs">{message.message}</p>
-                              <p className="mt-1 text-[10px] text-muted-foreground">
-                                {new Date(message.created_at).toLocaleString()}
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      </details>
-                    )}
+            {loading ? (
+              <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+                <LoaderCircle className="size-4 animate-spin" />
+                Loading requests…
+              </div>
+            ) : tickets.length ? (
+              <ul className="min-h-0 flex-1 divide-y overflow-y-auto">
+                {tickets.map((ticket) => (
+                  <li key={ticket.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedTicketId(ticket.id);
+                        setShowNewRequest(false);
+                        setReply("");
+                        setReplyError("");
+                      }}
+                      aria-current={
+                        selectedTicketId === ticket.id && !showNewRequest ? "true" : undefined
+                      }
+                      className={`w-full px-4 py-4 text-left transition-colors ${
+                        selectedTicketId === ticket.id && !showNewRequest
+                          ? "bg-muted/60"
+                          : "hover:bg-muted/30"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="line-clamp-2 text-sm font-medium">{ticket.subject}</span>
+                        <Badge
+                          variant={
+                            ["resolved", "closed"].includes(ticket.status) ? "secondary" : "outline"
+                          }
+                          className="shrink-0 capitalize text-[10px]"
+                        >
+                          {ticket.status.replaceAll("_", " ")}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                        {ticket.body || "No description provided."}
+                      </p>
+                      <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                        <span>{ticket.reference ?? ticket.id.slice(0, 8)}</span>
+                        <span>
+                          {new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
+                            new Date(ticket.created_at),
+                          )}
+                        </span>
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="p-4 text-sm text-muted-foreground">
+                No requests yet. Start a conversation with your branch team.
+              </div>
+            )}
+          </aside>
+
+          <div
+            className={`${selectedTicket || showNewRequest ? "flex" : "hidden md:flex"} min-w-0 flex-col`}
+          >
+            {showNewRequest ? (
+              <>
+                <header className="border-b px-4 py-4">
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="-ml-2 size-8 shrink-0 md:hidden"
+                      onClick={() => setShowNewRequest(false)}
+                      aria-label="Back to support requests"
+                    >
+                      <ArrowLeft className="size-4" />
+                    </Button>
+                    <div>
+                      <h2 className="font-display font-semibold">New support request</h2>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Tell your branch team what you need help with.
+                      </p>
+                    </div>
+                  </div>
+                </header>
+                <form onSubmit={submitTicket} className="flex flex-1 flex-col gap-5 p-5 md:p-7">
+                  <div className="space-y-2">
+                    <Label htmlFor="support-subject">Subject</Label>
+                    <Input
+                      id="support-subject"
+                      required
+                      maxLength={180}
+                      value={subject}
+                      onChange={(event) => setSubject(event.target.value)}
+                      placeholder="What can we help with?"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="support-description">Message</Label>
+                    <Textarea
+                      id="support-description"
+                      required
+                      maxLength={5000}
+                      rows={7}
+                      value={body}
+                      onChange={(event) => setBody(event.target.value)}
+                      placeholder="Add details so our team can help you faster…"
+                    />
+                  </div>
+                  <div className="mt-auto flex justify-end">
+                    <Button type="submit" disabled={!branchId || submitting} className="gap-2">
+                      <Send className="size-4" />
+                      {submitting ? "Submitting…" : "Submit request"}
+                    </Button>
+                  </div>
+                </form>
+              </>
+            ) : selectedTicket ? (
+              <>
+                <header className="flex items-start justify-between gap-3 border-b px-4 py-4">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="-ml-2 size-8 shrink-0 md:hidden"
+                      onClick={() => setSelectedTicketId("")}
+                      aria-label="Back to support requests"
+                    >
+                      <ArrowLeft className="size-4" />
+                    </Button>
+                    <div className="min-w-0">
+                      <h2 className="truncate font-display font-semibold">
+                        {selectedTicket.subject}
+                      </h2>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {selectedTicket.reference ?? selectedTicket.id.slice(0, 8)}
+                        {" · "}
+                        {new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
+                          new Date(selectedTicket.created_at),
+                        )}
+                      </p>
+                    </div>
                   </div>
                   <Badge
                     variant={
-                      ticket.status === "resolved" || ticket.status === "closed"
+                      ["resolved", "closed"].includes(selectedTicket.status)
                         ? "secondary"
                         : "outline"
                     }
+                    className="shrink-0 capitalize"
                   >
-                    {ticket.status.replaceAll("_", " ")}
+                    {selectedTicket.status.replaceAll("_", " ")}
                   </Badge>
+                </header>
+                <div className="flex-1 space-y-5 overflow-y-auto bg-muted/10 px-4 py-5 md:max-h-[520px] md:px-6">
+                  <div className="flex justify-end">
+                    <div className="max-w-[88%] rounded-2xl rounded-br-md bg-primary px-4 py-3 text-primary-foreground shadow-sm">
+                      <p className="text-[11px] font-medium text-primary-foreground/75">
+                        You · Request
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap text-sm">
+                        {selectedTicket.body || "No description provided."}
+                      </p>
+                      <p className="mt-2 text-right text-[10px] text-primary-foreground/70">
+                        {new Date(selectedTicket.created_at).toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+                  {selectedMessages.map((message) => {
+                    const isYou = message.author_id === viewerId;
+                    return (
+                      <div
+                        key={message.id}
+                        className={`flex ${isYou ? "justify-end" : "justify-start"}`}
+                      >
+                        <div
+                          className={`max-w-[88%] rounded-2xl px-4 py-3 shadow-sm ${
+                            isYou
+                              ? "rounded-br-md bg-primary text-primary-foreground"
+                              : "rounded-bl-md border bg-background"
+                          }`}
+                        >
+                          <p
+                            className={`text-[11px] font-medium ${isYou ? "text-primary-foreground/75" : "text-muted-foreground"}`}
+                          >
+                            {isYou ? "You" : "Office & Co support"}
+                          </p>
+                          <p className="mt-1 whitespace-pre-wrap text-sm">{message.message}</p>
+                          <p
+                            className={`mt-2 text-[10px] ${isYou ? "text-right text-primary-foreground/70" : "text-muted-foreground"}`}
+                          >
+                            {new Date(message.created_at).toLocaleString()}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              ))}
-              {tickets.length === 0 && (
-                <p className="py-5 text-sm text-muted-foreground">
-                  You have not submitted a support request yet.
+                {["resolved", "closed"].includes(selectedTicket.status) ? (
+                  <div className="border-t bg-muted/20 px-4 py-3 text-center text-xs text-muted-foreground">
+                    This request is closed. Create a new request if you need more help.
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={(event) => void submitReply(event)}
+                    className="border-t p-3 md:p-4"
+                  >
+                    <div className="flex items-end gap-2 rounded-xl border bg-background p-2 shadow-sm">
+                      <Label htmlFor="support-ticket-reply" className="sr-only">
+                        Reply to Office & Co support
+                      </Label>
+                      <Textarea
+                        id="support-ticket-reply"
+                        required
+                        maxLength={5000}
+                        rows={2}
+                        value={reply}
+                        onChange={(event) => setReply(event.target.value)}
+                        placeholder="Write a message…"
+                        className="min-h-10 resize-none border-0 shadow-none focus-visible:ring-0"
+                      />
+                      <Button
+                        type="submit"
+                        size="icon"
+                        disabled={sendingReply || !reply.trim()}
+                        aria-label="Send reply"
+                      >
+                        {sendingReply ? (
+                          <LoaderCircle className="size-4 animate-spin" />
+                        ) : (
+                          <Send className="size-4" />
+                        )}
+                      </Button>
+                    </div>
+                    {replyError ? (
+                      <p role="alert" className="mt-2 text-xs text-destructive">
+                        {replyError}
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-[10px] text-muted-foreground">
+                        Your message will be sent to the Office & Co support team.
+                      </p>
+                    )}
+                  </form>
+                )}
+              </>
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
+                <MessageSquare className="size-8 text-muted-foreground/50" />
+                <p className="font-medium">Choose a support conversation</p>
+                <p className="text-sm text-muted-foreground">
+                  Select a request to read updates or start a new one.
                 </p>
-              )}
-            </div>
-          )}
-        </section>
-      </div>
+                <Button
+                  type="button"
+                  className="mt-2 gap-2"
+                  onClick={() => setShowNewRequest(true)}
+                >
+                  <Plus className="size-4" />
+                  New request
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

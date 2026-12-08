@@ -83,8 +83,8 @@ function CafeProductImage({ product, className }: { product: CafeProduct; classN
 
 export const Route = createFileRoute("/cafe")({
   head: () => ({ meta: [{ title: "Café — WorkspaceOS" }] }),
-  validateSearch: (search: Record<string, unknown>): { view?: "kitchen"; payment_reference?: string } => ({
-    ...(search.view === "kitchen" ? { view: "kitchen" } : {}),
+  validateSearch: (search: Record<string, unknown>): { view?: "kitchen" | "counter"; payment_reference?: string } => ({
+    ...(search.view === "kitchen" || search.view === "counter" ? { view: search.view } : {}),
     ...(typeof search.payment_reference === "string" && /^oco-cafe-[0-9a-f-]{36}-[0-9a-f-]{36}$/i.test(search.payment_reference)
       ? { payment_reference: search.payment_reference }
       : {}),
@@ -125,16 +125,19 @@ function Cafe() {
   const isCafeManager = role.id === "cafe-manager";
   const isBranchManager = hasBranchManagerPrivileges(role.id);
   const isAdmin = ["branch-manager", "cafe-manager", "community-manager", "lydia-admin"].includes(role.id);
+  const canViewInternalAccounts = isCafeManager || ["branch-manager", "community-manager", "group-ceo", "superadmin", "finance"].includes(role.id);
   const canManagePantry = isBranchManager || role.id === "cafe-manager";
   const canReviewRestockRequests = isBranchManager;
   const defaultTab = isAdmin ? "admin" : "shop";
-  const initialTab = view === "kitchen" && isAdmin ? "kitchen" : defaultTab;
+  const initialTab = view === "kitchen" && isAdmin ? "kitchen" : view === "counter" && isCafeManager ? "counter" : defaultTab;
   const [tab, setTab] = useState(initialTab);
   const [cart, setCart] = useState<Record<string, number>>({});
   const cartCount = Object.values(cart).reduce((total, quantity) => total + quantity, 0);
   const [workBranch, setWorkBranch] = useState("");
   const [branchOptions, setBranchOptions] = useState<Array<{ id: string; name: string }>>([]);
   const liveBranches = branchOptions.map(({ name }) => name);
+  const hasGlobalCafeAccess = ["group-ceo", "superadmin", "finance"].includes(role.id);
+  const roleBranches = branchOptions.filter(({ id }) => role.branchIds?.includes(id));
   const assignedBranch = branchOptions.find(({ id }) => role.branchIds?.includes(id))?.name ?? "";
   const organizationScoped = ["tenant-admin", "organization-admin", "organization-member"].includes(role.id);
   const branch = organizationScoped
@@ -142,6 +145,11 @@ function Cafe() {
     : isCafeManager || isBranchManager
       ? assignedBranch || workBranch
       : assignedBranch || workBranch || liveBranches[0] || "";
+  const operationsBranches = hasGlobalCafeAccess
+    ? branchOptions
+    : roleBranches.length > 0
+      ? roleBranches
+      : branchOptions.filter(({ name }) => name === branch);
   const [shopBranch, setShopBranch] = useState(branch);
   const canPickCafeBranch = (role.branchIds?.length ?? 0) > 1;
   const [products, setProducts] = useState<CafeProduct[]>([]);
@@ -167,18 +175,22 @@ function Cafe() {
         if (error) toast.error(`Could not verify café payment: ${await getEdgeFunctionErrorMessage(error)}`);
         else if (data?.paid) {
           toast.success("Payment confirmed. Your order is in the café queue.");
-          setTab("orders");
+          setTab(view === "counter" && isCafeManager ? "counter" : "orders");
         } else toast.info("Payment is still processing. Your order will enter the kitchen queue after confirmation.");
       })
       .finally(() => {
-        if (active) void navigate({ to: "/cafe", search: {}, replace: true });
+        if (active) void navigate({
+          to: "/cafe",
+          search: view === "counter" && isCafeManager ? { view: "counter" } : {},
+          replace: true,
+        });
       });
     return () => { active = false; };
-  }, [navigate, paymentReference]);
+  }, [isCafeManager, navigate, paymentReference, view]);
 
   useEffect(() => {
-    setTab(view === "kitchen" && isAdmin ? "kitchen" : defaultTab);
-  }, [defaultTab, isAdmin, view]);
+    setTab(view === "kitchen" && isAdmin ? "kitchen" : view === "counter" && isCafeManager ? "counter" : defaultTab);
+  }, [defaultTab, isAdmin, isCafeManager, view]);
 
   useEffect(() => {
     const supabase = getSupabaseClient();
@@ -270,6 +282,8 @@ function Cafe() {
         <TabsList className="flex-wrap h-auto">
           {isAdmin && <TabsTrigger value="admin" className="gap-1.5"><ChefHat className="size-3.5" />Admin · Products</TabsTrigger>}
           {isAdmin && <TabsTrigger value="kitchen" className="gap-1.5"><Coffee className="size-3.5" />Kitchen board</TabsTrigger>}
+          {isCafeManager && <TabsTrigger value="counter" className="gap-1.5"><ShoppingBag className="size-3.5" />Counter orders</TabsTrigger>}
+          {canViewInternalAccounts && <TabsTrigger value="internal" className="gap-1.5"><ReceiptText className="size-3.5" />Internal accounts</TabsTrigger>}
           {canManagePantry && <TabsTrigger value="pantry" className="gap-1.5"><Package className="size-3.5" />Pantry &amp; inventory</TabsTrigger>}
           <TabsTrigger value="shop" className="gap-1.5"><Store className="size-3.5" />Shop</TabsTrigger>
           <TabsTrigger value="orders" className="gap-1.5"><History className="size-3.5" />Order history</TabsTrigger>
@@ -284,6 +298,8 @@ function Cafe() {
         {productsError && <p role="alert" className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm">Café catalog unavailable: {productsError}</p>}
         {isAdmin && <TabsContent value="admin"><AdminPanel defaultBranch={branch} liveBranches={liveBranches} canPickBranch={canPickCafeBranch} products={products} loading={productsLoading} onReload={() => setReloadKey((key) => key + 1)} /></TabsContent>}
         {isAdmin && <TabsContent value="kitchen"><KitchenBoard defaultBranch={branch} canPickBranch={canPickCafeBranch} /></TabsContent>}
+        {isCafeManager && <TabsContent value="counter"><AssistedOrders defaultBranch={branch} branches={operationsBranches} products={products} paystackEnabled={paystackEnabled} /></TabsContent>}
+        {canViewInternalAccounts && <TabsContent value="internal"><InternalAccountLedger defaultBranch={branch} branches={operationsBranches} /></TabsContent>}
         {canManagePantry && <TabsContent value="pantry"><PantryBoard defaultBranch={branch} canPickBranch={isBranchManager} canReviewRequests={canReviewRestockRequests} /></TabsContent>}
         <TabsContent value="shop">
           <Shop
@@ -1177,6 +1193,8 @@ type CafeKitchenOrder = {
   item: string;
   amount_zar: number;
   method: string;
+  order_source: string;
+  account_type: string | null;
   status: string;
   organization_name: string | null;
   purchaser_name: string | null;
@@ -1237,7 +1255,7 @@ function KitchenBoard({ defaultBranch, canPickBranch }: { defaultBranch: string;
       const [orderResult, branchResult] = await Promise.all([
         supabase
           .from("cafe_orders")
-          .select("id,branch_id,item,amount_zar,method,status,organization_name,purchaser_name,created_at")
+          .select("id,branch_id,item,amount_zar,method,order_source,account_type,status,organization_name,purchaser_name,created_at")
           .order("created_at", { ascending: false }),
         supabase.from("branches").select("id,name").eq("status", "live").order("name"),
       ]);
@@ -1325,6 +1343,8 @@ function KitchenBoard({ defaultBranch, canPickBranch }: { defaultBranch: string;
   const ordersThisMonth = branchOrders.filter((order) => order.created_at.startsWith(month));
   const accountOrders = ordersThisMonth.filter((order) => order.method.toLowerCase() === "charge to account").length;
   const accountShare = ordersThisMonth.length ? `${Math.round((accountOrders / ordersThisMonth.length) * 100)}%` : "0%";
+  const internalAccountsThisMonth = ordersThisMonth.filter((order) => order.account_type && order.account_type !== "tenant_walk_in");
+  const internalAccountValue = internalAccountsThisMonth.reduce((sum, order) => sum + Number(order.amount_zar), 0);
 
   const toggleOrderSound = async (enabled: boolean) => {
     if (!enabled) {
@@ -1389,11 +1409,12 @@ function KitchenBoard({ defaultBranch, canPickBranch }: { defaultBranch: string;
           </Button>
         </div>
       </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
         <StatCard label="Waiting acceptance" value={String(waitingForAcceptance.length)} accent={waitingForAcceptance.length ? "warning" : "success"} />
         <StatCard label="Orders today" value={String(ordersToday.length)} accent="brand" />
-        <StatCard label="Café revenue (month)" value={formatZAR(ordersThisMonth.reduce((sum, order) => sum + Number(order.amount_zar), 0))} accent="success" />
+        <StatCard label="Café sales (month)" value={formatZAR(ordersThisMonth.filter((order) => !order.account_type || order.account_type === "tenant_walk_in").reduce((sum, order) => sum + Number(order.amount_zar), 0))} accent="success" />
         <StatCard label="Charge to account" value={accountShare} hint="of this month's orders" />
+        <StatCard label="Internal accounts (month)" value={formatZAR(internalAccountValue)} hint={`${internalAccountsThisMonth.length} orders`} accent="brand" />
       </div>
       {waitingForAcceptance.length > 0 && (
         <div role="status" aria-live="polite" className="flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3">
@@ -1424,6 +1445,7 @@ function KitchenBoard({ defaultBranch, canPickBranch }: { defaultBranch: string;
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-medium leading-tight">{order.item}</div>
                         <div className="mt-0.5 text-[11px] text-muted-foreground">{order.purchaser_name || order.organization_name || "Café customer"} · {branchNames[order.branch_id] ?? "Unknown branch"}</div>
+                        {order.order_source === "cafe_assisted" && <Badge variant="outline" className="mt-1 text-[10px]">Counter order</Badge>}
                         <div className="mt-1 flex justify-between gap-2 text-[10px] text-brand">
                           <span>{order.method}</span>
                           <span>{formatZAR(Number(order.amount_zar))} · {new Date(order.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
@@ -1794,6 +1816,597 @@ function Shop({ view, branch, onBranchChange, liveBranches, canPickBranch, payst
   );
 }
 
+type CafeAssistedOrganization = { id: string; name: string };
+type CafeAssistedStaff = { id: string; full_name: string };
+type CafeAssistedAccount = "tenant_walk_in" | "guest_hospitality" | "ceo_owner" | "staff";
+
+const CAFE_ASSISTED_ACCOUNT_LABELS: Record<CafeAssistedAccount, string> = {
+  tenant_walk_in: "Walk-in tenant",
+  guest_hospitality: "Guest hospitality",
+  ceo_owner: "CEO / Owner account",
+  staff: "Staff account",
+};
+
+function AssistedOrders({
+  defaultBranch,
+  branches,
+  products,
+  paystackEnabled,
+}: {
+  defaultBranch: string;
+  branches: Array<{ id: string; name: string }>;
+  products: CafeProduct[];
+  paystackEnabled: boolean;
+}) {
+  const [branchId, setBranchId] = useState("");
+  const [accountType, setAccountType] = useState<CafeAssistedAccount>("tenant_walk_in");
+  const [customerName, setCustomerName] = useState("");
+  const [organizationId, setOrganizationId] = useState("none");
+  const [organizations, setOrganizations] = useState<CafeAssistedOrganization[]>([]);
+  const [staffId, setStaffId] = useState("");
+  const [staff, setStaff] = useState<CafeAssistedStaff[]>([]);
+  const [paymentMethod, setPaymentMethod] = useState<"Cash" | "Paystack">("Cash");
+  const [paymentEmail, setPaymentEmail] = useState("");
+  const [productId, setProductId] = useState("");
+  const [quantity, setQuantity] = useState("1");
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [loadingOptions, setLoadingOptions] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [paystackModalOpen, setPaystackModalOpen] = useState(false);
+  const [error, setError] = useState("");
+  const checkoutRequest = useRef<{ signature: string; id: string } | null>(null);
+
+  useEffect(() => {
+    if (branches.some((branch) => branch.id === branchId)) return;
+    const nextBranchId = branches.find((branch) => branch.name === defaultBranch)?.id ?? branches[0]?.id ?? "";
+    setBranchId(nextBranchId);
+  }, [branchId, branches, defaultBranch]);
+
+  const branch = branches.find((item) => item.id === branchId);
+  const availableProducts = products.filter(
+    (product) =>
+      product.branch === branch?.name &&
+      product.available &&
+      (!product.trackInventory || (product.stockQuantity ?? 0) > 0),
+  );
+  const cartItems = Object.entries(cart)
+    .map(([id, qty]) => {
+      const product = products.find((item) => item.id === id);
+      return product ? { ...product, qty } : null;
+    })
+    .filter((item): item is CafeProduct & { qty: number } => item !== null);
+  const subtotal = cartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
+
+  useEffect(() => {
+    setCart({});
+    setProductId("");
+    setOrganizationId("none");
+    setStaffId("");
+  }, [branchId]);
+
+  useEffect(() => {
+    if (!branchId || !["tenant_walk_in", "guest_hospitality"].includes(accountType)) {
+      setOrganizations([]);
+      setLoadingOptions(false);
+      return;
+    }
+
+    let active = true;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setError("Organizations could not be loaded because Supabase is not configured.");
+      setLoadingOptions(false);
+      return;
+    }
+    setLoadingOptions(true);
+    setError("");
+    void Promise.resolve(supabase
+      .from("organizations")
+      .select("id,name")
+      .eq("branch_id", branchId)
+      .order("name")
+      .then(({ data, error: loadError }) => {
+        if (!active) return;
+        if (loadError) {
+          setOrganizations([]);
+          setError(`Organizations could not be loaded: ${loadError.message}`);
+        } else {
+          setOrganizations((data ?? []) as CafeAssistedOrganization[]);
+        }
+      }))
+      .catch((cause: unknown) => {
+        if (!active) return;
+        setOrganizations([]);
+        setError(`Organizations could not be loaded: ${cause instanceof Error ? cause.message : "request failed"}`);
+      })
+      .finally(() => {
+        if (active) setLoadingOptions(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [accountType, branchId]);
+
+  useEffect(() => {
+    if (!branchId || accountType !== "staff") {
+      setStaff([]);
+      setLoadingOptions(false);
+      return;
+    }
+
+    let active = true;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setError("Staff could not be loaded because Supabase is not configured.");
+      setLoadingOptions(false);
+      return;
+    }
+    setLoadingOptions(true);
+    setError("");
+    void Promise.resolve(supabase.rpc("get_cafe_assisted_staff", { p_branch_id: branchId })).then(({ data, error: loadError }) => {
+      if (!active) return;
+      if (loadError) {
+        setStaff([]);
+        setError(`Staff could not be loaded: ${loadError.message}`);
+      } else {
+        setStaff((data ?? []) as CafeAssistedStaff[]);
+      }
+    }).catch((cause: unknown) => {
+      if (!active) return;
+      setStaff([]);
+      setError(`Staff could not be loaded: ${cause instanceof Error ? cause.message : "request failed"}`);
+    }).finally(() => {
+      if (active) setLoadingOptions(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [accountType, branchId]);
+
+  const addItem = () => {
+    const product = availableProducts.find((item) => item.id === productId);
+    const count = Number(quantity);
+    if (!product || !Number.isInteger(count) || count < 1) {
+      toast.error("Choose an available item and a whole-number quantity.");
+      return;
+    }
+    const nextCount = (cart[product.id] ?? 0) + count;
+    if (product.trackInventory && nextCount > (product.stockQuantity ?? 0)) {
+      toast.error(`Only ${product.stockQuantity ?? 0} ${product.name} available.`);
+      return;
+    }
+    setCart((current) => ({ ...current, [product.id]: (current[product.id] ?? 0) + count }));
+    setProductId("");
+    setQuantity("1");
+  };
+
+  const submitOrder = async () => {
+    if (!branch || cartItems.length === 0 || submitting) return;
+    if (accountType === "tenant_walk_in" && !customerName.trim() && organizationId === "none") {
+      toast.error("Enter the tenant name or select their organization.");
+      return;
+    }
+    if (accountType === "staff" && !staffId) {
+      toast.error("Select the staff member for this order.");
+      return;
+    }
+    if (accountType === "tenant_walk_in" && paymentMethod === "Paystack") {
+      if (!paystackEnabled) {
+        toast.error("Paystack is not enabled for café orders.");
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(paymentEmail.trim())) {
+        toast.error("Enter the tenant's email address for Paystack.");
+        return;
+      }
+    }
+
+    const method =
+      accountType === "tenant_walk_in"
+        ? paymentMethod
+        : accountType === "guest_hospitality"
+          ? "Guest Hospitality"
+          : accountType === "ceo_owner"
+            ? "CEO Account"
+            : "Staff Account";
+    const requestItems = cartItems.map((item) => ({ product_id: item.id, quantity: item.qty }));
+    const signature = JSON.stringify({
+      branch_id: branch.id,
+      method,
+      accountType,
+      requestItems,
+      customerName,
+      organizationId,
+      staffId,
+      paymentEmail,
+    });
+    if (checkoutRequest.current?.signature !== signature) {
+      checkoutRequest.current = { signature, id: crypto.randomUUID() };
+    }
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      toast.error("The order cannot be saved because Supabase is not configured.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const { data, error: orderError } = await supabase.rpc("create_cafe_assisted_order", {
+        p_branch_id: branch.id,
+        p_items: requestItems,
+        p_method: method,
+        p_request_id: checkoutRequest.current.id,
+        p_account_type: accountType,
+        p_customer_name: customerName.trim() || null,
+        p_organization_id: organizationId === "none" ? null : organizationId,
+        p_staff_profile_id: accountType === "staff" ? staffId : null,
+        p_payment_email: accountType === "tenant_walk_in" && paymentMethod === "Paystack" ? paymentEmail.trim() : null,
+      });
+      if (orderError) throw new Error(orderError.message);
+
+      const order = data as CafeCheckoutResult;
+      if (method === "Paystack") {
+        const { data: payment, error: paymentError } = await supabase.functions.invoke("initialize-cafe-payment", {
+          body: { order_id: order.order_id },
+        });
+        if (paymentError) throw new Error(await getEdgeFunctionErrorMessage(paymentError));
+        if (typeof payment?.access_code === "string") {
+          setPaystackModalOpen(true);
+          const modalResult = await resumePaystackModal(payment.access_code);
+          setPaystackModalOpen(false);
+          if (modalResult.status === "cancelled") {
+            toast.info("Payment cancelled. The counter order is still awaiting payment.");
+            return;
+          }
+          if (modalResult.status === "error") throw new Error(modalResult.message);
+          const { data: verification, error: verificationError } = await supabase.functions.invoke(
+            "verify-cafe-payment",
+            { body: { reference: modalResult.reference } },
+          );
+          if (verificationError) throw new Error(await getEdgeFunctionErrorMessage(verificationError));
+          if (!verification?.paid) {
+            toast.info("Payment is processing. The order will enter the kitchen queue when confirmed.");
+            return;
+          }
+          toast.success(`Payment confirmed for counter order ${order.order_id}.`);
+        } else if (typeof payment?.authorization_url === "string") {
+          toast.info("Continue payment in the secure Paystack checkout.");
+          window.location.assign(payment.authorization_url);
+          return;
+        } else {
+          throw new Error("Paystack did not return a checkout session.");
+        }
+      } else if (method === "Cash") {
+        toast.success(`Cash payment recorded for counter order ${order.order_id}.`);
+      } else {
+        toast.success(`${CAFE_ASSISTED_ACCOUNT_LABELS[accountType]} order ${order.order_id} recorded.`);
+      }
+
+      setCart({});
+      setCustomerName("");
+      setPaymentEmail("");
+      setOrganizationId("none");
+      setStaffId("");
+      checkoutRequest.current = null;
+    } catch (cause) {
+      setPaystackModalOpen(false);
+      toast.error(cause instanceof Error ? cause.message : "The counter order could not be created.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="font-display text-lg font-semibold">Café-assisted order</h2>
+        <p className="text-sm text-muted-foreground">
+          Record walk-in orders here. Tenant account invoicing is not available for counter orders.
+        </p>
+      </div>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.8fr)]">
+        <section className="card-soft space-y-4 p-4">
+          <div className="space-y-1.5">
+            <Label>Café branch</Label>
+            {branches.length > 1 ? (
+              <Select value={branchId} onValueChange={setBranchId}>
+                <SelectTrigger><SelectValue placeholder="Choose branch" /></SelectTrigger>
+                <SelectContent>{branches.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
+              </Select>
+            ) : <Badge variant="outline" className="h-9 px-3">{branch?.name ?? "No branch assigned"}</Badge>}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label>Charge / customer type</Label>
+              <Select
+                value={accountType}
+                onValueChange={(value) => {
+                  setAccountType(value as CafeAssistedAccount);
+                  setCustomerName("");
+                  setOrganizationId("none");
+                  setStaffId("");
+                }}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {Object.entries(CAFE_ASSISTED_ACCOUNT_LABELS).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>{label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {(accountType === "tenant_walk_in" || accountType === "guest_hospitality") && (
+              <div className="space-y-1.5">
+                <Label>{accountType === "tenant_walk_in" ? "Tenant / customer name" : "Host or event (optional)"}</Label>
+                <Input
+                  maxLength={160}
+                  value={customerName}
+                  onChange={(event) => setCustomerName(event.target.value)}
+                  placeholder={accountType === "tenant_walk_in" ? "Name of walk-in tenant" : "Host or event name"}
+                />
+              </div>
+            )}
+          </div>
+          {(accountType === "tenant_walk_in" || accountType === "guest_hospitality") && (
+            <div className="space-y-1.5">
+              <Label>{accountType === "tenant_walk_in" ? "Tenant organization (optional)" : "Host organization (optional)"}</Label>
+              <Select value={organizationId} onValueChange={setOrganizationId} disabled={loadingOptions}>
+                <SelectTrigger><SelectValue placeholder="Choose an organization" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No organization selected</SelectItem>
+                  {organizations.map((organization) => (
+                    <SelectItem key={organization.id} value={organization.id}>{organization.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {accountType === "tenant_walk_in" && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>Payment</Label>
+                <Select value={paymentMethod} onValueChange={(value) => setPaymentMethod(value as "Cash" | "Paystack")}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Cash">Cash</SelectItem>
+                    <SelectItem value="Paystack" disabled={!paystackEnabled}>Paystack{paystackEnabled ? "" : " (not configured)"}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {paymentMethod === "Paystack" && (
+                <div className="space-y-1.5">
+                  <Label>Tenant email for payment</Label>
+                  <Input type="email" autoComplete="email" value={paymentEmail} onChange={(event) => setPaymentEmail(event.target.value)} />
+                </div>
+              )}
+            </div>
+          )}
+          {accountType === "staff" && (
+            <div className="space-y-1.5">
+              <Label>Office &amp; Co staff member</Label>
+              <Select value={staffId} onValueChange={setStaffId} disabled={loadingOptions || staff.length === 0}>
+                <SelectTrigger><SelectValue placeholder={loadingOptions ? "Loading staff…" : "Choose staff member"} /></SelectTrigger>
+                <SelectContent>{staff.map((member) => <SelectItem key={member.id} value={member.id}>{member.full_name}</SelectItem>)}</SelectContent>
+              </Select>
+              {!loadingOptions && staff.length === 0 && <p className="text-xs text-muted-foreground">No assigned staff were found for this branch.</p>}
+            </div>
+          )}
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_100px_auto] sm:items-end">
+            <div className="space-y-1.5">
+              <Label>Café item</Label>
+              <Select value={productId} onValueChange={setProductId}>
+                <SelectTrigger><SelectValue placeholder="Choose an available item" /></SelectTrigger>
+                <SelectContent>
+                  {availableProducts.map((product) => (
+                    <SelectItem key={product.id} value={product.id}>{product.name} · {formatZAR(product.price)}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Quantity</Label>
+              <Input type="number" min="1" step="1" value={quantity} onChange={(event) => setQuantity(event.target.value)} />
+            </div>
+            <Button type="button" variant="outline" onClick={addItem} disabled={!productId}><Plus className="mr-1.5 size-4" />Add item</Button>
+          </div>
+          {error && <p role="alert" className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm">{error}</p>}
+        </section>
+        <aside className="card-soft space-y-4 p-4">
+          <div className="flex items-center justify-between">
+            <h3 className="font-display font-semibold">Order summary</h3>
+            <Badge variant="outline">{cartItems.length} item{cartItems.length === 1 ? "" : "s"}</Badge>
+          </div>
+          {cartItems.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">Add items to create a counter order.</p>
+          ) : (
+            <div className="space-y-2">
+              {cartItems.map((item) => (
+                <div key={item.id} className="flex items-center justify-between gap-3 border-b pb-2 text-sm">
+                  <div className="min-w-0">
+                    <div className="font-medium">{item.qty}× {item.name}</div>
+                    <div className="text-xs text-muted-foreground">{formatZAR(item.price)} each</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium tabular-nums">{formatZAR(item.price * item.qty)}</span>
+                    <Button type="button" size="icon" variant="ghost" aria-label={`Remove ${item.name}`} onClick={() => setCart((current) => {
+                      const next = { ...current };
+                      delete next[item.id];
+                      return next;
+                    })}><Trash2 className="size-4" /></Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex items-center justify-between border-t pt-3">
+            <span className="text-sm text-muted-foreground">Total</span>
+            <span className="font-display text-lg font-semibold tabular-nums">{formatZAR(subtotal)}</span>
+          </div>
+          {accountType !== "tenant_walk_in" && (
+            <p className="rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
+              This order is recorded to an internal account; no customer payment or tenant invoice will be created.
+            </p>
+          )}
+          <Button type="button" className="w-full" disabled={submitting || !branch || cartItems.length === 0 || loadingOptions || (accountType === "staff" && !staffId)} onClick={() => void submitOrder()}>
+            {paystackModalOpen ? "Complete payment in Paystack…" : submitting ? "Saving order…" : accountType === "tenant_walk_in" ? `Create order · ${paymentMethod}` : `Record · ${CAFE_ASSISTED_ACCOUNT_LABELS[accountType]}`}
+          </Button>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+type CafeInternalOrder = {
+  id: string;
+  branch_id: string;
+  item: string;
+  amount_zar: number;
+  method: string;
+  account_type: Exclude<CafeAssistedAccount, "tenant_walk_in">;
+  purchaser_name: string | null;
+  organization_name: string | null;
+  payment_status: string;
+  created_at: string;
+};
+
+function InternalAccountLedger({
+  defaultBranch,
+  branches,
+}: {
+  defaultBranch: string;
+  branches: Array<{ id: string; name: string }>;
+}) {
+  const [branchId, setBranchId] = useState("");
+  const [orders, setOrders] = useState<CafeInternalOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [page, setPage] = useState(0);
+  const [hasNextPage, setHasNextPage] = useState(false);
+  const pageSize = 50;
+  const branch = branches.find((item) => item.id === branchId);
+
+  useEffect(() => {
+    if (branches.some((item) => item.id === branchId)) return;
+    setBranchId(branches.find((item) => item.name === defaultBranch)?.id ?? branches[0]?.id ?? "");
+    setPage(0);
+  }, [branchId, branches, defaultBranch]);
+
+  useEffect(() => {
+    if (!branchId) {
+      setOrders([]);
+      setHasNextPage(false);
+      setLoading(false);
+      return;
+    }
+    let active = true;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setError("Internal account records are unavailable because Supabase is not configured.");
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError("");
+    void Promise.resolve(supabase
+      .from("cafe_orders")
+      .select("id,branch_id,item,amount_zar,method,account_type,purchaser_name,organization_name,payment_status,created_at")
+      .eq("branch_id", branchId)
+      .in("account_type", ["guest_hospitality", "ceo_owner", "staff"])
+      .order("created_at", { ascending: false })
+      .range(page * pageSize, page * pageSize + pageSize)
+      .then(({ data, error: loadError }) => {
+        if (!active) return;
+        if (loadError) {
+          setOrders([]);
+          setError(`Internal account records could not be loaded: ${loadError.message}`);
+        } else {
+          const records = data ?? [];
+          setHasNextPage(records.length > pageSize);
+          setOrders(records.slice(0, pageSize) as CafeInternalOrder[]);
+        }
+      }))
+      .catch((cause: unknown) => {
+        if (!active) return;
+        setOrders([]);
+        setError(`Internal account records could not be loaded: ${cause instanceof Error ? cause.message : "request failed"}`);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [branchId, page, refreshKey]);
+
+  const total = orders.reduce((sum, order) => sum + Number(order.amount_zar), 0);
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-semibold">Internal café accounts</h2>
+          <p className="text-sm text-muted-foreground">Guest hospitality, CEO / Owner consumption, and staff-account orders. These are not unpaid tenant invoices.</p>
+        </div>
+        <div className="flex items-end gap-2">
+          {branches.length > 1 && (
+            <div className="space-y-1.5">
+              <Label htmlFor="cafe-internal-branch">Branch</Label>
+              <Select value={branchId} onValueChange={(value) => { setBranchId(value); setPage(0); }}>
+                <SelectTrigger id="cafe-internal-branch" className="w-48"><SelectValue placeholder="Choose branch" /></SelectTrigger>
+                <SelectContent>{branches.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+          )}
+          <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => setRefreshKey((key) => key + 1)}>
+            <RefreshCw className={`mr-1.5 size-3.5 ${loading ? "animate-spin" : ""}`} />Refresh
+          </Button>
+        </div>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <StatCard label="Internal orders (this page)" value={String(orders.length)} accent="brand" />
+        <StatCard label="Recorded consumption (this page)" value={formatZAR(total)} hint={branch?.name ?? "Selected branch"} accent="warning" />
+      </div>
+      {error && <p role="alert" className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm">{error}</p>}
+      <div className="card-soft overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Date</TableHead>
+              <TableHead>Account</TableHead>
+              <TableHead>Person / host</TableHead>
+              <TableHead>Order</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="text-right">Value</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading && <TableRow><TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground"><LoaderCircle className="mr-2 inline size-4 animate-spin" />Loading internal account records</TableCell></TableRow>}
+            {!loading && orders.map((order) => (
+              <TableRow key={order.id}>
+                <TableCell className="whitespace-nowrap text-xs">{new Date(order.created_at).toLocaleString("en-ZA")}</TableCell>
+                <TableCell className="text-sm">{CAFE_ASSISTED_ACCOUNT_LABELS[order.account_type]}</TableCell>
+                <TableCell className="text-sm">{order.purchaser_name || order.organization_name || "—"}{order.purchaser_name && order.organization_name ? <div className="text-xs text-muted-foreground">{order.organization_name}</div> : null}</TableCell>
+                <TableCell className="text-sm">{order.item}</TableCell>
+                <TableCell><Badge variant="outline">{order.payment_status}</Badge></TableCell>
+                <TableCell className="text-right font-medium tabular-nums">{formatZAR(Number(order.amount_zar))}</TableCell>
+              </TableRow>
+            ))}
+            {!loading && !error && orders.length === 0 && <TableRow><TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">No internal café account orders for {branch?.name ?? "this branch"}.</TableCell></TableRow>}
+          </TableBody>
+        </Table>
+      </div>
+      <div className="flex items-center justify-between">
+        <span className="text-sm text-muted-foreground">Page {page + 1} · {pageSize} records per page</span>
+        <div className="flex gap-2">
+          <Button type="button" size="sm" variant="outline" disabled={loading || page === 0} onClick={() => setPage((current) => Math.max(0, current - 1))}>Previous</Button>
+          <Button type="button" size="sm" variant="outline" disabled={loading || !hasNextPage} onClick={() => setPage((current) => current + 1)}>Next</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ────────────────── My orders ──────────────────
 const STATUS_TONE: Record<string, string> = {
   Paid: "bg-success/15 text-success border-success/30",
@@ -1813,6 +2426,7 @@ const STATUS_TONE: Record<string, string> = {
 type CafeOrderRow = {
   id: string;
   branch_id: string | null;
+  order_source: string;
   invoice_id: string | null;
   organization_name: string | null;
   purchaser_name: string | null;
@@ -1865,8 +2479,9 @@ function MyOrders({ branch, active }: { branch: string; active: boolean }) {
       const [{ data: orderRows, error: orderError }, { data: branchRows }] = await Promise.all([
         supabase
           .from("cafe_orders")
-          .select("id,branch_id,invoice_id,organization_name,purchaser_name,items,amount_zar,method,payment_status,due_date,created_at")
+          .select("id,branch_id,order_source,invoice_id,organization_name,purchaser_name,items,amount_zar,method,payment_status,due_date,created_at")
           .eq("profile_id", userResult.user.id)
+          .eq("order_source", "app")
           .order("created_at", { ascending: false }),
         supabase.from("branches").select("id,name"),
       ]);

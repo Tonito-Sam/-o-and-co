@@ -29,6 +29,8 @@ Apply `202610230001_public_booking_request_workflow.sql`, `202612020001_invoice_
 
 Existing lease rosters can be imported from the Tenants page as CSV. Export a roster sheet to CSV and include `organization_name`, `branch`, `tier`, `since`, `desks`, and `mrr_zar`; `lease_signed_at` is optional when the historical signature date is unknown. Matching organization profiles are linked by normalized name and branch. New lease tenants should be activated from CRM only after the workspace opportunity is marked contract signed and linked to its organization.
 
+The `202612080001_tenant_signed_lease_agreements.sql` migration adds a private PDF bucket and one current signed-lease record per tenant. Global tenant staff and assigned branch/community managers can open a tenant from the Tenants page to view or replace its agreement. Documents are limited to 25 MB and are accessed through short-lived signed links. Apply the migration with `supabase db push`.
+
 Branch assignments are stored in `public.user_roles.branch_id`. The branch access migration seeds the known group admin/CRM manager and branch manager accounts from their Auth profile emails; verify those accounts exist before applying it. Branch managers can assign café/community roles in their own branches, while only group administration can assign global roles.
 
 ## Office & Co staff account deletion
@@ -47,7 +49,9 @@ The financial overview reports actual recurring rent, invoice collections and re
 
 Café orders are created by `public.create_cafe_order`, which validates the authenticated member, branch, current product prices, availability, and stock inside one database transaction. Charge-to-account orders create an organization invoice in the same transaction. Paystack orders remain `awaiting_payment` and are not sent to the kitchen until a verified payment is received.
 
-Apply `202611060001_cafe_atomic_checkout.sql`, `202611060002_rosebank_chicken_prego.sql`, and `202611170001_cafe_paystack_inline_access_code.sql` after the base schema and existing café migrations. The second migration adds the omitted Rosebank Chicken Prego entry from the supplied menu; the last stores the server-created access code needed to resume Paystack's inline modal. Configure `PAYSTACK_SECRET_KEY` and `SITE_URL` as Supabase function secrets, then deploy:
+The Café Manager counter-order flow uses `public.create_cafe_assisted_order`. Walk-in tenant orders support cash and Paystack only; they do not create tenant-account invoices. Guest hospitality, CEO/Owner, and staff orders are recorded as internal accounts, not unpaid balances. Staff accounts must select an Office & Co staff member assigned to that branch. Café Managers can create counter orders; Café Managers and Community Managers can review internal accounts for their assigned branches, while the Group CEO and Finance can review across branches. Assisted Paystack orders use the customer email entered by the Café Manager.
+
+Apply `202611060001_cafe_atomic_checkout.sql`, `202611060002_rosebank_chicken_prego.sql`, `202611170001_cafe_paystack_inline_access_code.sql`, and `202612080002_cafe_assisted_orders_and_internal_accounts.sql` after the base schema and existing café migrations. The second migration adds the omitted Rosebank Chicken Prego entry from the supplied menu; the Paystack migration stores the server-created access code needed to resume the inline modal. Configure `PAYSTACK_SECRET_KEY` and `SITE_URL` as Supabase function secrets, then deploy:
 
 ```sh
 supabase secrets set PAYSTACK_SECRET_KEY=<paystack-secret-key> SITE_URL=https://<production-host>

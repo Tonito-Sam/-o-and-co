@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Building2,
   ExternalLink,
@@ -9,6 +9,8 @@ import {
   Plus,
   Search,
   BriefcaseBusiness,
+  CalendarDays,
+  FileText,
   LayoutGrid,
   List,
   Building,
@@ -47,18 +49,39 @@ type TenantRow = {
   company_id: string | null;
   branch_id: string;
   office_number: string | null;
+  primary_contact_name: string | null;
+  primary_contact_email: string | null;
   tier: string | null;
   plan_name: string | null;
   desks: number | null;
   mrr_zar: number | null;
   since: string | null;
   lease_signed_at: string | null;
-  organizations: Relation<{ name: string; industry: string | null; website: string | null }>;
+  organizations: Relation<{
+    name: string;
+    industry: string | null;
+    website: string | null;
+    team_size: number | null;
+    organization_members: Array<{
+      role: string;
+      status: string;
+      profiles: Relation<{ full_name: string | null; email: string | null; phone: string | null }>;
+    }> | null;
+  }>;
   companies: Relation<{ name: string }>;
   branches: Relation<{ name: string }>;
 };
 
 type BranchRow = { id: string; name: string };
+type TenantLeaseAgreement = {
+  tenant_id: string;
+  object_path: string;
+  file_name: string;
+  uploaded_at: string;
+};
+
+const LEASE_AGREEMENT_BUCKET = "tenant-lease-agreements";
+const MAX_LEASE_FILE_BYTES = 25 * 1024 * 1024;
 
 function one<T>(relation: Relation<T>): T | null {
   return Array.isArray(relation) ? (relation[0] ?? null) : relation;
@@ -210,6 +233,8 @@ export const Route = createFileRoute("/tenants")({
 function Tenants() {
   const { role } = useRole();
   const isBranchManager = hasBranchManagerPrivileges(role.id);
+  const isBranchReceptionist = role.id === "branch-receptionist";
+  const isBranchScopedViewer = isBranchManager || isBranchReceptionist;
   const assignedBranchIds = useMemo(() => role.branchIds ?? [], [role.branchIds]);
   const assignedBranchNames = useMemo(
     () => (role.branchNames?.length ? role.branchNames : role.branch ? [role.branch] : []),
@@ -222,6 +247,15 @@ function Tenants() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [viewMode, setViewMode] = useState<"list" | "grid">("list"); // NEW: View Toggle
+  const [tenantAgreements, setTenantAgreements] = useState<Record<string, TenantLeaseAgreement>>({});
+  const [tenantAgreementsError, setTenantAgreementsError] = useState("");
+  const [selectedTenant, setSelectedTenant] = useState<TenantRow | null>(null);
+  const [leaseFile, setLeaseFile] = useState<File | null>(null);
+  const [leaseFileError, setLeaseFileError] = useState("");
+  const [leaseAgreementUrl, setLeaseAgreementUrl] = useState("");
+  const [leaseAgreementUrlError, setLeaseAgreementUrlError] = useState("");
+  const [uploadingLease, setUploadingLease] = useState(false);
+  const leaseFileInputRef = useRef<HTMLInputElement>(null);
 
   // Dialog States
   const [importDialogOpen, setImportDialogOpen] = useState(false);
@@ -244,6 +278,13 @@ function Tenants() {
     "superadmin", "group-admin", "group-ceo", "crm-manager", "sales-manager", "rosebank-sales", "finance",
   ].includes(role.id);
   const canManageTenants = canManage || isBranchManager;
+  const canManageLeaseAgreements = [
+    "superadmin", "group-admin", "group-ceo", "crm-manager", "sales-manager", "finance",
+  ].includes(role.id) || isBranchManager;
+  const canViewTenantDetails = role.nav.includes("/tenants");
+  const selectedTenantAgreement = selectedTenant
+    ? tenantAgreements[selectedTenant.id] ?? null
+    : null;
 
   useEffect(() => {
     const supabase = getSupabaseClient();
@@ -261,35 +302,89 @@ function Tenants() {
 
       const allBranches = (branchResult.data ?? []) as BranchRow[];
       const assignedNames = new Set(assignedBranchNames.map((name) => name.trim().toLowerCase()));
-      const allowedBranches = isBranchManager
+      const allowedBranches = isBranchScopedViewer
         ? allBranches.filter((branch) => assignedBranchIds.includes(branch.id) || assignedNames.has(branch.name.trim().toLowerCase()))
         : allBranches;
       setBranches(allowedBranches);
 
       const allowedBranchIds = allowedBranches.map((branch) => branch.id);
-      if (isBranchManager && allowedBranchIds.length === 0) {
-        setError("No branch is assigned to this Branch Manager account."); setTenants([]); setLoading(false); return;
+      if (isBranchScopedViewer && allowedBranchIds.length === 0) {
+        setError("No branch is assigned to this account."); setTenants([]); setLoading(false); return;
       }
 
       let tenantQuery = supabase
         .from("tenants")
-        .select("id,organization_id,company_id,branch_id,office_number,tier,plan_name,desks,mrr_zar,since,lease_signed_at,status,organizations(name,industry,website),companies(name),branches(name)")
+        .select("id,organization_id,company_id,branch_id,office_number,primary_contact_name,primary_contact_email,tier,plan_name,desks,mrr_zar,since,lease_signed_at,status,organizations(name,industry,website,team_size,organization_members(role,status,profiles(full_name,email,phone))),companies(name),branches(name)")
         .eq("status", "active")
         .order("since", { ascending: false });
-      if (isBranchManager) tenantQuery = tenantQuery.in("branch_id", allowedBranchIds);
+      if (isBranchScopedViewer) tenantQuery = tenantQuery.in("branch_id", allowedBranchIds);
 
       const tenantResult = await tenantQuery;
       if (!active) return;
       if (tenantResult.error) {
         setError(tenantResult.error.message); setTenants([]);
       } else {
-        setTenants((tenantResult.data ?? []) as TenantRow[]); setError("");
+        const tenantRows = (tenantResult.data ?? []) as TenantRow[];
+        setTenants(tenantRows); setError("");
+        setTenantAgreements({});
+        setTenantAgreementsError("");
+        if (canManageLeaseAgreements && tenantRows.length > 0) {
+          const agreementResult = await supabase
+            .from("tenant_lease_agreements")
+            .select("tenant_id,object_path,file_name,uploaded_at")
+            .in("tenant_id", tenantRows.map((tenant) => tenant.id));
+          if (!active) return;
+          if (agreementResult.error) {
+            setTenantAgreementsError(agreementResult.error.message);
+          } else {
+            setTenantAgreements(
+              Object.fromEntries(
+                ((agreementResult.data ?? []) as TenantLeaseAgreement[]).map((agreement) => [
+                  agreement.tenant_id,
+                  agreement,
+                ]),
+              ),
+            );
+          }
+        }
       }
       setLoading(false);
     };
     void loadTenants();
     return () => { active = false; };
-  }, [assignedBranchIds, assignedBranchNames, isBranchManager]);
+  }, [assignedBranchIds, assignedBranchNames, canManageLeaseAgreements, isBranchManager, isBranchScopedViewer]);
+
+  useEffect(() => {
+    let active = true;
+    setLeaseAgreementUrl("");
+    setLeaseAgreementUrlError("");
+    if (!selectedTenantAgreement) return () => { active = false; };
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setLeaseAgreementUrlError("Supabase is not configured.");
+      return () => { active = false; };
+    }
+
+    void supabase.storage
+      .from(LEASE_AGREEMENT_BUCKET)
+      .createSignedUrl(selectedTenantAgreement.object_path, 300)
+      .then(({ data, error: signedUrlError }) => {
+        if (!active) return;
+        if (signedUrlError) setLeaseAgreementUrlError(signedUrlError.message);
+        else setLeaseAgreementUrl(data.signedUrl);
+      })
+      .catch((signedUrlError: unknown) => {
+        if (!active) return;
+        setLeaseAgreementUrlError(
+          signedUrlError instanceof Error
+            ? signedUrlError.message
+            : "Could not create a secure lease link.",
+        );
+      });
+
+    return () => { active = false; };
+  }, [selectedTenantAgreement]);
 
   const branchTenants = useMemo(
     () => selectedBranchId === "all" ? tenants : tenants.filter((tenant) => tenant.branch_id === selectedBranchId),
@@ -315,27 +410,177 @@ function Tenants() {
     setBranchId(""); setTier(""); setPlanName(""); setDesks("0"); setMrr("0"); setSince(localDate()); setLeaseSignedAt(localDate());
   };
 
-  const importExistingTenant = async (event: React.FormEvent<HTMLFormElement>) => {
+  const openTenantDetails = (tenant: TenantRow) => {
+    setSelectedTenant(tenant);
+    setLeaseFile(null);
+    setLeaseFileError("");
+    if (leaseFileInputRef.current) leaseFileInputRef.current.value = "";
+    setLeaseAgreementUrl("");
+    setLeaseAgreementUrlError("");
+  };
+
+  const closeTenantDetails = () => {
+    setSelectedTenant(null);
+    setLeaseFile(null);
+    setLeaseFileError("");
+    if (leaseFileInputRef.current) leaseFileInputRef.current.value = "";
+  };
+
+  const uploadLeaseAgreement = async () => {
+    if (!selectedTenant || !leaseFile) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      toast.error("Supabase is not configured.");
+      return;
+    }
+
+    const previousAgreement = tenantAgreements[selectedTenant.id];
+    const objectPath = `${selectedTenant.id}/${crypto.randomUUID()}.pdf`;
+    let uploadedPath: string | null = null;
+    setUploadingLease(true);
+    try {
+      const { error: uploadError } = await supabase.storage
+        .from(LEASE_AGREEMENT_BUCKET)
+        .upload(objectPath, leaseFile, {
+          cacheControl: "3600",
+          contentType: "application/pdf",
+          upsert: false,
+        });
+      if (uploadError) {
+        toast.error(`Could not upload the lease agreement: ${uploadError.message}`);
+        return;
+      }
+      uploadedPath = objectPath;
+
+      const { data: savedAgreement, error: saveError } = await supabase
+        .from("tenant_lease_agreements")
+        .upsert(
+          {
+            tenant_id: selectedTenant.id,
+            object_path: objectPath,
+            file_name: leaseFile.name,
+          },
+          { onConflict: "tenant_id" },
+        )
+        .select("tenant_id,object_path,file_name,uploaded_at")
+        .single();
+      if (saveError) {
+        const { error: cleanupError } = await supabase.storage
+          .from(LEASE_AGREEMENT_BUCKET)
+          .remove([objectPath]);
+        if (cleanupError) {
+          console.error("Could not remove an unsaved tenant lease upload:", cleanupError.message);
+          toast.error("The lease record failed to save, and its uploaded file could not be cleaned up.");
+        } else {
+          uploadedPath = null;
+          toast.error(`Could not save the lease record: ${saveError.message}`);
+        }
+        return;
+      }
+
+      uploadedPath = null;
+      const agreement = savedAgreement as TenantLeaseAgreement;
+      setTenantAgreements((current) => ({
+        ...current,
+        [selectedTenant.id]: agreement,
+      }));
+      setLeaseFile(null);
+      if (leaseFileInputRef.current) leaseFileInputRef.current.value = "";
+      toast.success("Signed lease agreement uploaded.");
+
+      if (previousAgreement && previousAgreement.object_path !== objectPath) {
+        const { error: previousFileError } = await supabase.storage
+          .from(LEASE_AGREEMENT_BUCKET)
+          .remove([previousAgreement.object_path]);
+        if (previousFileError) {
+          console.error("Could not remove the replaced tenant lease agreement:", previousFileError.message);
+          toast.error("The new lease is saved, but the replaced file could not be removed.");
+        }
+      }
+    } catch (uploadError) {
+      if (uploadedPath) {
+        const { error: cleanupError } = await supabase.storage
+          .from(LEASE_AGREEMENT_BUCKET)
+          .remove([uploadedPath]);
+        if (cleanupError) {
+          console.error("Could not clean up a failed tenant lease upload:", cleanupError.message);
+          toast.error("The lease upload failed, and its uploaded file could not be cleaned up.");
+        }
+      }
+      toast.error(
+        uploadError instanceof Error
+          ? `Lease upload failed: ${uploadError.message}`
+          : "Lease upload failed unexpectedly.",
+      );
+    } finally {
+      setUploadingLease(false);
+    }
+  };
+
+  const addTenant = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const supabase = getSupabaseClient();
     const branch = branches.find((item) => item.id === branchId);
-    if (!supabase || !branch || !tier) return;
-    setSaving(true);
-    const { error: importError } = await supabase.rpc("import_existing_tenant", {
-      p_organization_name: legacyName.trim(), p_branch: branch.name, p_tier: tier,
-      p_plan_name: planName.trim() || null, p_desks: Number(desks), p_mrr_zar: Number(mrr),
-      p_since: since, p_lease_signed_at: leaseSignedAt || null,
-    });
-    setSaving(false);
-    if (importError) { toast.error(importError.message); return; }
-    toast.success("Existing tenant imported and linked.");
-    setImportDialogOpen(false); setLegacyName(""); resetLeaseForm();
+    if (!supabase) {
+      toast.error("Supabase is not configured.");
+      return;
+    }
+    if (!branch || !tier) {
+      toast.error("Choose a branch and plan tier before adding the tenant.");
+      return;
+    }
 
-    let reloadQuery = supabase.from("tenants").select("id,organization_id,company_id,branch_id,office_number,tier,plan_name,desks,mrr_zar,since,lease_signed_at,status,organizations(name,industry,website),companies(name),branches(name)").eq("status", "active").order("since", { ascending: false });
-    if (isBranchManager) reloadQuery = reloadQuery.in("branch_id", branches.map((item) => item.id));
-    const { data, error: reloadError } = await reloadQuery;
-    if (reloadError) toast.error(reloadError.message);
-    else setTenants((data ?? []) as TenantRow[]);
+    setSaving(true);
+    try {
+      const { data: tenantId, error: addError } = await supabase.rpc("import_existing_tenant", {
+        p_organization_name: legacyName.trim(), p_branch: branch.name, p_tier: tier,
+        p_plan_name: planName.trim() || null, p_desks: Number(desks), p_mrr_zar: Number(mrr),
+        p_since: since, p_lease_signed_at: leaseSignedAt || null,
+      });
+      if (addError) {
+        toast.error(addError.message);
+        return;
+      }
+      if (typeof tenantId !== "string" || !tenantId) {
+        toast.error("The tenant was saved, but the server did not return its record ID.");
+        return;
+      }
+
+      const { data: tenantData, error: reloadError } = await supabase
+        .from("tenants")
+        .select("id,organization_id,company_id,branch_id,office_number,primary_contact_name,primary_contact_email,tier,plan_name,desks,mrr_zar,since,lease_signed_at,status,organizations(name,industry,website,team_size,organization_members(role,status,profiles(full_name,email,phone))),companies(name),branches(name)")
+        .eq("id", tenantId)
+        .maybeSingle();
+      if (reloadError) {
+        toast.error(`Tenant was saved, but the list could not refresh: ${reloadError.message}`);
+        return;
+      }
+      if (!tenantData) {
+        toast.error("Tenant was saved, but your account could not reload its record.");
+        return;
+      }
+
+      const addedTenant = tenantData as TenantRow;
+      setTenants((current) =>
+        [...current.filter((tenant) => tenant.id !== addedTenant.id), addedTenant].sort(
+          (left, right) => (right.since ?? "").localeCompare(left.since ?? ""),
+        ),
+      );
+      setSelectedBranchId(branch.id);
+      setSearch("");
+      setImportDialogOpen(false);
+      setLegacyName("");
+      resetLeaseForm();
+      toast.success("Tenant added and list refreshed.");
+    } catch (addError) {
+      toast.error(
+        addError instanceof Error
+          ? `Could not add the tenant: ${addError.message}`
+          : "Could not add the tenant because of an unexpected error.",
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   const loadTenantFile = async (file?: File) => {
@@ -390,8 +635,8 @@ function Tenants() {
     setCsvErrors(errors);
     toast.success(`${result.imported} tenant${result.imported === 1 ? "" : "s"} imported${errors.length ? ` · ${errors.length} need attention` : ""}.`);
 
-    let reloadQuery = supabase.from("tenants").select("id,organization_id,company_id,branch_id,office_number,tier,plan_name,desks,mrr_zar,since,lease_signed_at,status,organizations(name,industry,website),companies(name),branches(name)").eq("status", "active").order("since", { ascending: false });
-    if (isBranchManager) reloadQuery = reloadQuery.in("branch_id", branches.map((item) => item.id));
+    let reloadQuery = supabase.from("tenants").select("id,organization_id,company_id,branch_id,office_number,primary_contact_name,primary_contact_email,tier,plan_name,desks,mrr_zar,since,lease_signed_at,status,organizations(name,industry,website,team_size,organization_members(role,status,profiles(full_name,email,phone))),companies(name),branches(name)").eq("status", "active").order("since", { ascending: false });
+    if (isBranchScopedViewer) reloadQuery = reloadQuery.in("branch_id", branches.map((item) => item.id));
     const { data: tenantData, error: reloadError } = await reloadQuery;
     if (reloadError) toast.error(reloadError.message);
     else setTenants((tenantData ?? []) as TenantRow[]);
@@ -404,18 +649,32 @@ function Tenants() {
   };
 
   const getInitials = (name: string) => name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+  const selectedOrganization = selectedTenant ? one(selectedTenant.organizations) : null;
+  const selectedCompany = selectedTenant ? one(selectedTenant.companies) : null;
+  const selectedBranch = selectedTenant ? one(selectedTenant.branches) : null;
+  const selectedOrganizationContact = selectedOrganization?.organization_members
+    ?.find((member) => member.status === "active" && member.role === "admin");
+  const selectedContactProfile = selectedOrganizationContact
+    ? one(selectedOrganizationContact.profiles)
+    : null;
+  const contactName = selectedTenant?.primary_contact_name || selectedContactProfile?.full_name || null;
+  const contactEmail = selectedTenant?.primary_contact_email || selectedContactProfile?.email || null;
+  const selectedTenantName =
+    selectedOrganization?.name ?? selectedCompany?.name ?? "Unnamed Tenant";
 
   return (
     <div className="mx-auto max-w-[1400px] space-y-8 pb-12">
       <PageHeader
         eyebrow="Lease Account Management"
         title="Tenants"
-        description="Organizations with an active signed lease. Manage their workspace allocations, MRR, and onboarding status."
+        description={isBranchReceptionist
+          ? "View active tenants, workspace allocations, and primary contacts at your assigned branch."
+          : "Manage active tenants, review current lease agreements, and track workspace allocations."}
         actions={
           canManageTenants ? (
             <div className="flex flex-wrap items-center gap-3">
               <Button variant="outline" className="bg-white" onClick={() => { setBranchId(""); setTier(""); setSince(""); setLeaseSignedAt(""); setImportDialogOpen(true); }}>
-                <Plus className="mr-2 size-4 text-muted-foreground" /> Import Tenant
+                <Plus className="mr-2 size-4 text-muted-foreground" /> Add Tenant
               </Button>
               <Button onClick={() => setCsvImportOpen(true)}>
                 <FileUp className="mr-2 size-4" /> Bulk Import
@@ -444,7 +703,7 @@ function Tenants() {
       <div className="space-y-4">
         {/* Toolbar */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          {!isBranchManager && branches.length > 0 ? (
+          {!isBranchScopedViewer && branches.length > 0 ? (
             <Tabs value={selectedBranchId} onValueChange={setSelectedBranchId}>
               <TabsList className="h-9 bg-transparent p-0">
                 <TabsTrigger value="all" className="rounded-full px-4 data-[state=active]:bg-secondary data-[state=active]:text-secondary-foreground">All Branches</TabsTrigger>
@@ -542,7 +801,17 @@ function Tenants() {
 
                             <div>
                               <div className="flex items-center gap-2 font-medium text-foreground">
-                                {displayName}
+                                {canViewTenantDetails ? (
+                                  <button
+                                    type="button"
+                                    className="text-left hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    onClick={() => openTenantDetails(tenant)}
+                                  >
+                                    {displayName}
+                                  </button>
+                                ) : (
+                                  <span>{displayName}</span>
+                                )}
                                 {organization?.website && (
                                   <a href={organization.website} target="_blank" rel="noreferrer" className="opacity-0 transition-opacity group-hover:opacity-100 text-muted-foreground hover:text-primary">
                                     <ExternalLink className="size-3.5" />
@@ -599,7 +868,19 @@ function Tenants() {
                         </div>
 
                         <div>
-                          <h3 className="font-semibold leading-tight text-foreground">{displayName}</h3>
+                          <h3 className="font-semibold leading-tight text-foreground">
+                            {canViewTenantDetails ? (
+                              <button
+                                type="button"
+                                className="text-left hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                onClick={() => openTenantDetails(tenant)}
+                              >
+                                {displayName}
+                              </button>
+                            ) : (
+                              displayName
+                            )}
+                          </h3>
                           {organization?.industry && <p className="text-xs text-muted-foreground">{organization.industry}</p>}
                         </div>
                       </div>
@@ -641,13 +922,240 @@ function Tenants() {
       </div>
 
       {/* --- Dialogs --- */}
+      <Dialog
+        open={selectedTenant !== null}
+        onOpenChange={(open) => {
+          if (!open) closeTenantDetails();
+        }}
+      >
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+          {selectedTenant && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{selectedTenantName}</DialogTitle>
+                <DialogDescription>
+                  {canManageLeaseAgreements
+                    ? "Tenant account details and the current signed lease agreement."
+                    : "Tenant and primary contact details for your branch."}
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="grid gap-3 rounded-xl border bg-muted/20 p-4 sm:grid-cols-2">
+                <div>
+                  <p className="text-xs text-muted-foreground">Branch</p>
+                  <p className="mt-1 font-medium">{selectedBranch?.name ?? "Unassigned"}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Office / Room</p>
+                  <p className="mt-1 font-medium">{selectedTenant.office_number || "Not assigned"}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Team size</p>
+                  <p className="mt-1 font-medium">
+                    {selectedOrganization?.team_size ?? selectedTenant.desks ?? "Not recorded"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Primary contact</p>
+                  <p className="mt-1 font-medium">{contactName || "Not recorded"}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Contact email</p>
+                  {contactEmail ? (
+                    <a className="mt-1 inline-block font-medium text-primary hover:underline" href={`mailto:${contactEmail}`}>
+                      {contactEmail}
+                    </a>
+                  ) : (
+                    <p className="mt-1 font-medium">Not recorded</p>
+                  )}
+                </div>
+                {selectedContactProfile?.phone ? (
+                  <div>
+                    <p className="text-xs text-muted-foreground">Contact phone</p>
+                    <a className="mt-1 inline-block font-medium text-primary hover:underline" href={`tel:${selectedContactProfile.phone}`}>
+                      {selectedContactProfile.phone}
+                    </a>
+                  </div>
+                ) : null}
+                <div>
+                  <p className="text-xs text-muted-foreground">Plan</p>
+                  <p className="mt-1 font-medium capitalize">
+                    {selectedTenant.plan_name || selectedTenant.tier?.replaceAll("_", " ") || "Standard"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Monthly fee</p>
+                  <p className="mt-1 font-medium tabular-nums">
+                    R {new Intl.NumberFormat("en-ZA").format(selectedTenant.mrr_zar ?? 0)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Lease start</p>
+                  <p className="mt-1 inline-flex items-center gap-1.5 font-medium">
+                    <CalendarDays className="size-4 text-muted-foreground" />
+                    {selectedTenant.since
+                      ? new Intl.DateTimeFormat("en-ZA", { dateStyle: "medium" }).format(
+                          new Date(`${selectedTenant.since}T00:00:00`),
+                        )
+                      : "Not recorded"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Lease signed</p>
+                  <p className="mt-1 font-medium">
+                    {selectedTenant.lease_signed_at
+                      ? new Intl.DateTimeFormat("en-ZA", { dateStyle: "medium" }).format(
+                          new Date(`${selectedTenant.lease_signed_at}T00:00:00`),
+                        )
+                      : "Not recorded"}
+                  </p>
+                </div>
+                {selectedTenant.desks !== null && (
+                  <div>
+                    <p className="text-xs text-muted-foreground">Desks</p>
+                    <p className="mt-1 font-medium">{selectedTenant.desks}</p>
+                  </div>
+                )}
+                {selectedOrganization?.industry && (
+                  <div>
+                    <p className="text-xs text-muted-foreground">Industry</p>
+                    <p className="mt-1 font-medium">{selectedOrganization.industry}</p>
+                  </div>
+                )}
+                {selectedOrganization?.website && (
+                  <div className="sm:col-span-2">
+                    <p className="text-xs text-muted-foreground">Website</p>
+                    <a
+                      href={selectedOrganization.website}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-1 inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                    >
+                      {selectedOrganization.website}
+                      <ExternalLink className="size-3.5" />
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              {canManageLeaseAgreements ? <section className="space-y-4 rounded-xl border p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                      <FileText className="size-5" />
+                    </div>
+                    <div>
+                      <h3 className="font-semibold">Current signed lease</h3>
+                      {tenantAgreementsError ? (
+                        <p role="alert" className="mt-1 text-sm text-destructive">
+                          Lease details could not be loaded: {tenantAgreementsError}
+                        </p>
+                      ) : selectedTenantAgreement ? (
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          {selectedTenantAgreement.file_name} · Uploaded{" "}
+                          {new Intl.DateTimeFormat("en-ZA", { dateStyle: "medium" }).format(
+                            new Date(selectedTenantAgreement.uploaded_at),
+                          )}
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          No signed lease agreement has been uploaded for this tenant.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {selectedTenantAgreement && (
+                    leaseAgreementUrl ? (
+                      <Button asChild size="sm" variant="outline">
+                        <a href={leaseAgreementUrl} target="_blank" rel="noopener noreferrer">
+                          View agreement <ExternalLink className="ml-2 size-3.5" />
+                        </a>
+                      </Button>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        {leaseAgreementUrlError || "Preparing secure link…"}
+                      </span>
+                    )
+                  )}
+                </div>
+
+                {leaseAgreementUrlError && selectedTenantAgreement && (
+                  <p role="alert" className="text-sm text-destructive">
+                    Could not create a secure document link: {leaseAgreementUrlError}
+                  </p>
+                )}
+
+                {canManageLeaseAgreements && (
+                  <div className="space-y-3 border-t pt-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="tenant-signed-lease">
+                        {selectedTenantAgreement ? "Replace signed lease PDF" : "Upload signed lease PDF"}
+                      </Label>
+                      <Input
+                        ref={leaseFileInputRef}
+                        id="tenant-signed-lease"
+                        type="file"
+                        accept=".pdf,application/pdf"
+                        disabled={uploadingLease || Boolean(tenantAgreementsError)}
+                        onChange={(event) => {
+                          const file = event.currentTarget.files?.[0] ?? null;
+                          setLeaseFileError("");
+                          if (!file) {
+                            setLeaseFile(null);
+                          } else if (
+                            !file.name.toLowerCase().endsWith(".pdf") ||
+                            (file.type && file.type !== "application/pdf")
+                          ) {
+                            setLeaseFile(null);
+                            setLeaseFileError("Choose a PDF lease agreement.");
+                            event.currentTarget.value = "";
+                          } else if (file.size > MAX_LEASE_FILE_BYTES) {
+                            setLeaseFile(null);
+                            setLeaseFileError("Lease PDFs must be 25 MB or smaller.");
+                            event.currentTarget.value = "";
+                          } else {
+                            setLeaseFile(file);
+                          }
+                        }}
+                      />
+                      {leaseFileError && (
+                        <p role="alert" className="text-sm text-destructive">{leaseFileError}</p>
+                      )}
+                      {leaseFile && (
+                        <p className="text-xs text-muted-foreground">{leaseFile.name}</p>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={() => void uploadLeaseAgreement()}
+                      disabled={
+                        !leaseFile ||
+                        uploadingLease ||
+                        Boolean(tenantAgreementsError)
+                      }
+                    >
+                      {uploadingLease ? (
+                        <LoaderCircle className="mr-2 size-4 animate-spin" />
+                      ) : (
+                        <FileUp className="mr-2 size-4" />
+                      )}
+                      {uploadingLease ? "Uploading…" : "Upload agreement"}
+                    </Button>
+                  </div>
+                )}
+              </section> : null}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={importDialogOpen} onOpenChange={setImportDialogOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Import an existing tenant</DialogTitle>
-            <DialogDescription>Add a current lease from your existing tenant roster.</DialogDescription>
+            <DialogTitle>Add a tenant</DialogTitle>
+            <DialogDescription>Add a tenant and record its current lease and workspace details.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={importExistingTenant} className="space-y-4">
+          <form onSubmit={addTenant} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="legacy-tenant-name">Organization or company name</Label>
               <Input id="legacy-tenant-name" required minLength={2} value={legacyName} onChange={(event) => setLegacyName(event.target.value)} />
@@ -704,7 +1212,7 @@ function Tenants() {
               <Button type="button" variant="outline" onClick={() => setImportDialogOpen(false)}>Cancel</Button>
               <Button type="submit" disabled={saving || !legacyName.trim() || !branchId || !tier}>
                 {saving ? <LoaderCircle className="mr-2 size-4 animate-spin" /> : <FileSignature className="mr-2 size-4" />}
-                Import tenant
+                Add tenant
               </Button>
             </DialogFooter>
           </form>

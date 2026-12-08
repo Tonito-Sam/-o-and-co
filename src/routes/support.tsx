@@ -499,10 +499,10 @@ function OperationsSupport() {
                     </div>
                   </header>
 
-                  <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 md:max-h-[540px]">
+                  <div className="flex-1 space-y-5 overflow-y-auto bg-muted/10 px-4 py-5 md:max-h-[540px]">
                     <div className="flex justify-start">
-                      <div className="max-w-[88%] rounded-lg border bg-muted/40 px-3 py-2">
-                        <div className="text-[11px] font-medium">{selectedTicket.requester_name ?? "Requester"} · Original request</div>
+                      <div className="max-w-[88%] rounded-2xl rounded-bl-md border bg-background px-4 py-3 shadow-sm">
+                        <div className="text-[11px] font-medium text-muted-foreground">{selectedTicket.requester_name ?? "Requester"} · Original request</div>
                         <p className="mt-1 whitespace-pre-wrap text-sm">{selectedTicket.body || "No description provided."}</p>
                         <p className="mt-2 text-[10px] text-muted-foreground">{new Date(selectedTicket.created_at).toLocaleString()}</p>
                       </div>
@@ -515,7 +515,7 @@ function OperationsSupport() {
                       const isRequester = message.author_id === selectedTicket.raised_by;
                       return (
                         <div key={message.id} className={`flex ${isRequester ? "justify-start" : "justify-end"}`}>
-                          <div className={`max-w-[88%] rounded-lg px-3 py-2 ${isRequester ? "border bg-muted/40" : "bg-primary text-primary-foreground"}`}>
+                          <div className={`max-w-[88%] rounded-2xl px-4 py-3 shadow-sm ${isRequester ? "rounded-bl-md border bg-background" : "rounded-br-md bg-primary text-primary-foreground"}`}>
                             <div className={`text-[11px] font-medium ${isRequester ? "" : "text-primary-foreground/80"}`}>
                               {isRequester ? selectedTicket.requester_name ?? "Requester" : "Support team"}
                             </div>
@@ -529,9 +529,9 @@ function OperationsSupport() {
                     })}
                   </div>
 
-                  <form onSubmit={(event) => void sendReply(event)} className="space-y-2 border-t p-3">
+                  <form onSubmit={(event) => void sendReply(event)} className="space-y-2 border-t bg-card p-3">
                     <Label htmlFor="support-ticket-reply">Reply to requester</Label>
-                    <Textarea id="support-ticket-reply" required maxLength={5000} rows={3} value={reply} onChange={(event) => setReply(event.target.value)} placeholder="Write a response…" />
+                    <Textarea id="support-ticket-reply" required maxLength={5000} rows={3} value={reply} onChange={(event) => setReply(event.target.value)} placeholder="Write a response…" className="rounded-xl" />
                     <div className="flex items-center justify-between gap-3">
                       {replyError ? <p role="alert" className="text-sm text-destructive">{replyError}</p> : <span className="text-xs text-muted-foreground">Sent to the requester.</span>}
                       <Button type="submit" disabled={sendingReply || !reply.trim()} className="shrink-0 gap-2">

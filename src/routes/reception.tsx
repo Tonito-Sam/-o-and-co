@@ -1,9 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { CalendarDays, Copy, LoaderCircle, Plus, RefreshCw, UserRound, Users } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
+import { BookingCalendar } from "@/components/BookingCalendar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -249,6 +250,99 @@ function VisitorQrScanner({
   );
 }
 
+function VisitorScheduleCard({
+  visitors,
+  loading,
+  isTenant,
+  saving,
+  onAction,
+  title,
+  description,
+  emptyMessage,
+}: {
+  visitors: Visitor[];
+  loading: boolean;
+  isTenant: boolean;
+  saving: boolean;
+  onAction: (visitor: Visitor, action: "check_in" | "check_out" | "cancel") => void;
+  title: string;
+  description: string;
+  emptyMessage: string;
+}) {
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b p-5">
+        <div>
+          <h2 className="font-display font-semibold">{title}</h2>
+          <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+        </div>
+        <Badge variant="secondary">{visitors.length}</Badge>
+      </div>
+      {loading ? (
+        <div className="flex items-center gap-2 p-5 text-sm text-muted-foreground">
+          <LoaderCircle className="size-4 animate-spin" /> Loading visitors…
+        </div>
+      ) : visitors.length ? (
+        <ul className="divide-y">
+          {visitors.map((visitor) => (
+            <li key={visitor.id} className="space-y-2 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="font-medium">{visitor.visitor_name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {visitor.visitor_company || visitor.organization_name || "Visitor"}
+                  </p>
+                  <p className="mt-1 text-sm">Visiting {visitor.host_name}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {visitor.visit_date === localDate(new Date())
+                      ? "Today · "
+                      : `${new Date(`${visitor.visit_date}T00:00:00`).toLocaleDateString("en-ZA")} · `}
+                    {timeRange(visitor.starts_at, visitor.ends_at)}
+                  </p>
+                  {visitor.visitor_email || visitor.visitor_phone ? (
+                    <p className="text-xs text-muted-foreground">
+                      {[visitor.visitor_email, visitor.visitor_phone].filter(Boolean).join(" · ")}
+                    </p>
+                  ) : null}
+                  {visitor.purpose ? <p className="text-sm">{visitor.purpose}</p> : null}
+                </div>
+                <Badge variant={visitor.status === "checked_in" ? "default" : visitor.status === "cancelled" ? "secondary" : "outline"}>
+                  {visitor.status.replaceAll("_", " ")}
+                </Badge>
+              </div>
+              {!isTenant && (
+                <div className="flex flex-wrap gap-2">
+                  {visitor.status === "registered" && visitor.visit_date === localDate(new Date())
+                    ? visitor.has_pass
+                      ? <span className="self-center text-xs text-muted-foreground">QR and code verification required</span>
+                      : (
+                        <Button type="button" size="sm" onClick={() => onAction(visitor, "check_in")} disabled={saving}>
+                          Check in
+                        </Button>
+                      )
+                    : null}
+                  {visitor.status === "checked_in" ? (
+                    <Button type="button" size="sm" variant="outline" onClick={() => onAction(visitor, "check_out")} disabled={saving}>
+                      Check out
+                    </Button>
+                  ) : null}
+                  {visitor.status === "registered" ? (
+                    <Button type="button" size="sm" variant="ghost" onClick={() => onAction(visitor, "cancel")} disabled={saving}>
+                      Cancel
+                    </Button>
+                  ) : null}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="p-5 text-sm text-muted-foreground">{emptyMessage}</p>
+      )}
+    </Card>
+  );
+}
+
 function Reception() {
   const { view } = Route.useSearch();
   const { role, isLoading: roleLoading } = useRole();
@@ -273,7 +367,6 @@ function Reception() {
   weekEndDate.setDate(weekStartDate.getDate() + 6);
   const dashboardFromDate = localDate(weekStartDate);
   const dashboardToDate = localDate(weekEndDate);
-  const showVisitors = currentView === "dashboard" || currentView === "visitors";
   const showSchedule = canManageReception &&
     (currentView === "dashboard" || currentView === "bookings");
   const assignedBranchIds = (role.branchIds ?? []).join(",");
@@ -295,6 +388,7 @@ function Reception() {
   const [bookingGuests, setBookingGuests] = useState("1");
   const [bookingNotes, setBookingNotes] = useState("");
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
+  const [scheduleDisplay, setScheduleDisplay] = useState<"calendar" | "agenda">("calendar");
   const [toDate, setToDate] = useState(() => {
     const date = new Date();
     date.setDate(date.getDate() + 14);
@@ -316,6 +410,7 @@ function Reception() {
   const [visitStart, setVisitStart] = useState("10:00");
   const [visitEnd, setVisitEnd] = useState("11:00");
   const [purpose, setPurpose] = useState("");
+  const [visitorTab, setVisitorTab] = useState<"today" | "schedule" | "register" | "verify">("today");
   const [issuedPass, setIssuedPass] = useState<IssuedPass | null>(null);
   const [emailingPass, setEmailingPass] = useState(false);
   const [passToken, setPassToken] = useState("");
@@ -324,6 +419,10 @@ function Reception() {
   const [verificationCode, setVerificationCode] = useState("");
   const [scannerActive, setScannerActive] = useState(false);
   const [verifyingPass, setVerifyingPass] = useState(false);
+  const updateCalendarRange = useCallback((from: string, to: string) => {
+    setFromDate(from);
+    setToDate(to);
+  }, []);
 
   useEffect(() => {
     const token = passToken.trim();
@@ -471,8 +570,17 @@ function Reception() {
   }, [bookingOpen, branchId, canManageReception]);
 
   useEffect(() => {
-    const queryFromDate = currentView === "dashboard" ? dashboardFromDate : fromDate;
-    const queryToDate = currentView === "dashboard" ? dashboardToDate : toDate;
+    const useTodayRange = currentView === "visitors" && visitorTab !== "schedule";
+    const queryFromDate = currentView === "dashboard"
+      ? dashboardFromDate
+      : useTodayRange
+        ? today
+        : fromDate;
+    const queryToDate = currentView === "dashboard"
+      ? dashboardToDate
+      : useTodayRange
+        ? today
+        : toDate;
     if (roleLoading || !branchId || !queryFromDate || !queryToDate || (!isTenant && !canManageReception)) {
       setVisitors([]);
       setSchedule([]);
@@ -529,7 +637,9 @@ function Reception() {
     isTenant,
     refreshKey,
     roleLoading,
+    today,
     toDate,
+    visitorTab,
   ]);
 
   const submitVisitor = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -794,8 +904,21 @@ function Reception() {
     const bookingDate = localDate(new Date(entry.starts_at));
     return bookingDate >= dashboardFromDate && bookingDate <= dashboardToDate;
   });
-  const visibleVisitors = currentView === "dashboard" ? visitorsToday : visitors;
   const visibleSchedule = currentView === "dashboard" ? bookingsToday : schedule;
+  const calendarBookings = visibleSchedule.map((entry) => ({
+    id: `${entry.source}-${entry.booking_id}`,
+    title: entry.space_name,
+    startsAt: entry.starts_at,
+    endsAt: entry.ends_at,
+    status: entry.status,
+    branchName: entry.branch_name,
+    subtitle:
+      [entry.reference, entry.organization_name, entry.contact_name]
+        .filter(Boolean)
+        .join(" · ") || undefined,
+    allDay: entry.all_day,
+    isRoom: true,
+  }));
 
   if (roleLoading) return null;
   if (!isTenant && !canManageReception) {
@@ -839,6 +962,11 @@ function Reception() {
                 <Link to="/reception" search={{ view: "bookings" }}>Full schedule</Link>
               </Button>
             </div>
+          ) : currentView === "visitors" ? (
+            <Button size="sm" onClick={() => setVisitorTab("register")}>
+              <Plus className="mr-2 size-4" />
+              {isTenant ? "Pre-register visitor" : "Register visitor"}
+            </Button>
           ) : currentView === "bookings" && canManageReception ? (
             <Button size="sm" onClick={() => setBookingOpen(true)} disabled={!branchId}>
               <Plus className="mr-2 size-4" /> Add booking
@@ -1067,7 +1195,8 @@ function Reception() {
             </select>
           </div>
         )}
-        {currentView !== "dashboard" && (
+        {((currentView === "bookings" && scheduleDisplay !== "calendar") ||
+          (currentView === "visitors" && visitorTab === "schedule")) && (
           <>
             <div className="space-y-2">
               <Label htmlFor="reception-from-date">From</Label>
@@ -1105,7 +1234,115 @@ function Reception() {
         </div>
       )}
 
-      {currentView === "visitors" && <Card className="p-5">
+      {currentView === "visitors" && (
+        <div role="tablist" aria-label="Visitor management" className="flex flex-wrap gap-2 border-b pb-3">
+          <Button
+            id="visitor-tab-today"
+            type="button"
+            role="tab"
+            aria-selected={visitorTab === "today"}
+            aria-controls="visitor-panel-today"
+            variant={visitorTab === "today" ? "default" : "outline"}
+            onClick={() => setVisitorTab("today")}
+          >
+            Today <span className="ml-2 rounded-full bg-background/20 px-2 py-0.5 text-xs">{visitorsToday.length}</span>
+          </Button>
+          <Button
+            id="visitor-tab-schedule"
+            type="button"
+            role="tab"
+            aria-selected={visitorTab === "schedule"}
+            aria-controls="visitor-panel-schedule"
+            variant={visitorTab === "schedule" ? "default" : "outline"}
+            onClick={() => setVisitorTab("schedule")}
+          >
+            Schedule
+          </Button>
+          <Button
+            id="visitor-tab-register"
+            type="button"
+            role="tab"
+            aria-selected={visitorTab === "register"}
+            aria-controls="visitor-panel-register"
+            variant={visitorTab === "register" ? "default" : "outline"}
+            onClick={() => setVisitorTab("register")}
+          >
+            {isTenant ? "Pre-register visitor" : "Register visitor"}
+          </Button>
+          {!isTenant ? (
+            <Button
+              id="visitor-tab-verify"
+              type="button"
+              role="tab"
+              aria-selected={visitorTab === "verify"}
+              aria-controls="visitor-panel-verify"
+              variant={visitorTab === "verify" ? "default" : "outline"}
+              onClick={() => setVisitorTab("verify")}
+            >
+              Verify pass
+            </Button>
+          ) : null}
+        </div>
+      )}
+
+      {currentView === "visitors" && visitorTab === "today" ? (
+        <div
+          id="visitor-panel-today"
+          role="tabpanel"
+          aria-labelledby="visitor-tab-today"
+          className="space-y-5"
+        >
+          <div className="grid gap-4 sm:grid-cols-3">
+            {[
+              { label: "Expected", value: expectedVisitorsToday.length },
+              { label: "Checked in", value: checkedInToday.length },
+              { label: "Total visitors", value: visitorsToday.length },
+            ].map((metric) => (
+              <Card key={metric.label} className="p-4">
+                <p className="text-sm text-muted-foreground">{metric.label}</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums">
+                  {loading ? "—" : metric.value}
+                </p>
+              </Card>
+            ))}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Today’s arrivals, hosts, scheduled times, and check-in status.
+          </p>
+          <VisitorScheduleCard
+            visitors={visitorsToday}
+            loading={loading}
+            isTenant={isTenant}
+            saving={saving}
+            onAction={(visitor, action) => void updateVisitor(visitor, action)}
+            title="Today’s visitors"
+            description="See who is expected, who they are visiting, and their arrival status."
+            emptyMessage="No visitors are scheduled for today."
+          />
+        </div>
+      ) : null}
+
+      {currentView === "visitors" && visitorTab === "schedule" ? (
+        <div id="visitor-panel-schedule" role="tabpanel" aria-labelledby="visitor-tab-schedule">
+          <VisitorScheduleCard
+            visitors={visitors}
+            loading={loading}
+            isTenant={isTenant}
+            saving={saving}
+            onAction={(visitor, action) => void updateVisitor(visitor, action)}
+            title="Visitor schedule"
+            description={`Visitors from ${fromDate} through ${toDate}.`}
+            emptyMessage="No visitors in this date range."
+          />
+        </div>
+      ) : null}
+
+      {currentView === "visitors" && visitorTab === "register" && <Card
+        id="visitor-panel-register"
+        role="tabpanel"
+        aria-labelledby="visitor-tab-register"
+        className="p-5"
+      >
         <form onSubmit={(event) => void submitVisitor(event)} className="space-y-4">
           <div className="flex items-start gap-3">
             <span className="grid size-10 place-items-center rounded-lg bg-brand/10 text-brand">
@@ -1180,7 +1417,7 @@ function Reception() {
         </form>
       </Card>}
 
-      {currentView === "visitors" && isTenant && issuedPass ? (
+      {currentView === "visitors" && visitorTab === "register" && isTenant && issuedPass ? (
         <Card className="grid gap-5 p-5 sm:grid-cols-[auto_1fr]">
           <img src={issuedPass.qr_data_url} alt="Visitor pass QR code" className="size-56 rounded-md border p-2" />
           <div className="space-y-3">
@@ -1226,8 +1463,13 @@ function Reception() {
         </Card>
       ) : null}
 
-      {currentView === "visitors" && !isTenant ? (
-        <Card className="space-y-4 p-5">
+      {currentView === "visitors" && visitorTab === "verify" && !isTenant ? (
+        <Card
+          id="visitor-panel-verify"
+          role="tabpanel"
+          aria-labelledby="visitor-tab-verify"
+          className="space-y-4 p-5"
+        >
           <div>
             <h2 className="font-display font-semibold">Verify a visitor pass</h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -1288,72 +1530,48 @@ function Reception() {
       ) : null}
 
       <div className="grid gap-6 xl:grid-cols-2">
-        {showVisitors && <Card className="overflow-hidden">
-          <div className="flex flex-wrap items-end justify-between gap-3 border-b p-5">
-            <div>
-              <h2 className="font-display font-semibold">
-                {currentView === "dashboard" ? "Today’s expected visitors" : "Visitors"}
-              </h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {currentView === "dashboard"
-                  ? "Arrival time, host, and check-in status for today."
-                  : "Pre-registered guests and reception walk-ins."}
-              </p>
-            </div>
-          </div>
-          {loading ? (
-            <div className="flex items-center gap-2 p-5 text-sm text-muted-foreground">
-              <LoaderCircle className="size-4 animate-spin" /> Loading visitors…
-            </div>
-          ) : visibleVisitors.length ? (
-            <ul className="divide-y">
-              {visibleVisitors.map((visitor) => (
-                <li key={visitor.id} className="space-y-2 p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="font-medium">{visitor.visitor_name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {visitor.visitor_company || visitor.organization_name || "Visitor"}
-                      </p>
-                      <p className="mt-1 text-sm">Visiting {visitor.host_name}</p>
-                    </div>
-                    <Badge variant={visitor.status === "checked_in" ? "default" : visitor.status === "cancelled" ? "secondary" : "outline"}>
-                      {visitor.status.replaceAll("_", " ")}
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {currentView === "dashboard" ? timeRange(visitor.starts_at, visitor.ends_at) : dateTime(visitor.starts_at)}
-                    {currentView !== "dashboard" ? ` – ${new Date(visitor.ends_at).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })}` : ""}
-                    {visitor.visitor_email ? ` · ${visitor.visitor_email}` : ""}
-                    {visitor.visitor_phone ? ` · ${visitor.visitor_phone}` : ""}
-                  </p>
-                  {visitor.purpose && <p className="text-sm">{visitor.purpose}</p>}
-                  {!isTenant && visitor.visit_date === localDate(new Date()) && (
-                    <div className="flex flex-wrap gap-2">
-                      {visitor.status === "registered" && (
-                        visitor.has_pass
-                          ? <span className="self-center text-xs text-muted-foreground">QR and code verification required</span>
-                          : <Button size="sm" onClick={() => void updateVisitor(visitor, "check_in")} disabled={saving}>Check in</Button>
-                      )}
-                      {visitor.status === "checked_in" && (
-                        <Button size="sm" variant="outline" onClick={() => void updateVisitor(visitor, "check_out")} disabled={saving}>Check out</Button>
-                      )}
-                      {visitor.status === "registered" && (
-                        <Button size="sm" variant="ghost" onClick={() => void updateVisitor(visitor, "cancel")} disabled={saving}>Cancel</Button>
-                      )}
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="p-5 text-sm text-muted-foreground">
-              {currentView === "dashboard" ? "No visitors are scheduled for today." : "No visitors in this date range."}
-            </p>
-          )}
-        </Card>}
+        {currentView === "dashboard" && (
+          <VisitorScheduleCard
+            visitors={visitorsToday}
+            loading={loading}
+            isTenant={isTenant}
+            saving={saving}
+            onAction={(visitor, action) => void updateVisitor(visitor, action)}
+            title="Today’s expected visitors"
+            description="Arrival time, host, and check-in status for today."
+            emptyMessage="No visitors are scheduled for today."
+          />
+        )}
 
         {showSchedule && (
+          <>
+            {currentView === "bookings" ? (
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={scheduleDisplay === "calendar" ? "default" : "outline"}
+                  onClick={() => setScheduleDisplay("calendar")}
+                >
+                  Calendar
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={scheduleDisplay === "agenda" ? "default" : "outline"}
+                  onClick={() => setScheduleDisplay("agenda")}
+                >
+                  Agenda
+                </Button>
+              </div>
+            ) : null}
+            {currentView === "bookings" && scheduleDisplay === "calendar" ? (
+              <BookingCalendar
+                bookings={calendarBookings}
+                loading={loading}
+                onVisibleRangeChange={updateCalendarRange}
+              />
+            ) : (
           <Card className="overflow-hidden">
             <div className="flex items-center gap-3 border-b p-5">
               <CalendarDays className="size-5 text-brand" />
@@ -1406,6 +1624,8 @@ function Reception() {
               </p>
             )}
           </Card>
+            )}
+          </>
         )}
       </div>
     </div>

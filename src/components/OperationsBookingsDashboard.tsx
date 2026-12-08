@@ -3,6 +3,7 @@ import { CalendarDays, FileText, Plus, ReceiptText, RefreshCw, Trash2 } from "lu
 import { Link } from "@tanstack/react-router";
 import { PageHeader, StatCard } from "@/components/PageHeader";
 import { AvailableFacilitySpacesGallery } from "@/components/AvailableFacilitySpacesGallery";
+import { BookingCalendar } from "@/components/BookingCalendar";
 import { Badge } from "@/components/ui/badge";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
@@ -150,6 +151,7 @@ const formatZAR = (amount: number) =>
 
 export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
   const [bookings, setBookings] = useState<OperationBooking[]>([]);
+  const [scheduleView, setScheduleView] = useState<"calendar" | "agenda">("calendar");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [quoteBooking, setQuoteBooking] = useState<OperationBooking | null>(null);
@@ -686,6 +688,23 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
   const confirmed = bookings.filter((booking) =>
     ["confirmed", "checked_in", "invoiced", "completed"].includes(booking.status),
   );
+  const calendarBookings = useMemo(
+    () =>
+      bookings.map((booking) => ({
+        id: booking.id,
+        title: booking.space_name,
+        startsAt: booking.starts_at,
+        endsAt: booking.ends_at,
+        status: booking.status,
+        branchName: booking.branch_name,
+        subtitle: booking.request_reference ?? booking.client_company ?? booking.booking_type,
+        allDay: booking.facility_space_category === "office",
+        isRoom:
+          booking.facility_space_id !== null ||
+          booking.booking_type.toLowerCase().includes("room"),
+      })),
+    [bookings],
+  );
 
   return (
     <div className="mx-auto max-w-350 space-y-5">
@@ -700,15 +719,33 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
             : "Live booking activity for your assigned branches."
         }
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void loadBookings()}
-            disabled={loading}
-            aria-label="Refresh bookings"
-          >
-            <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={scheduleView === "calendar" ? "default" : "outline"}
+              onClick={() => setScheduleView("calendar")}
+            >
+              Calendar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={scheduleView === "agenda" ? "default" : "outline"}
+              onClick={() => setScheduleView("agenda")}
+            >
+              Agenda
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void loadBookings()}
+              disabled={loading}
+              aria-label="Refresh bookings"
+            >
+              <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
+            </Button>
+          </div>
         }
       />
       <AvailableFacilitySpacesGallery />
@@ -789,6 +826,9 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
         </form>
       ) : null}
 
+      {scheduleView === "calendar" ? (
+        <BookingCalendar bookings={calendarBookings} loading={loading} />
+      ) : (
       <section className="overflow-hidden rounded-lg border bg-card">
         <div className="border-b p-4">
           <h2 className="font-display text-base font-semibold">Live booking schedule</h2>
@@ -963,6 +1003,7 @@ export function OperationsBookingsDashboard({ role }: { role: RoleDef }) {
           </div>
         )}
       </section>
+      )}
       <Dialog open={quoteBooking !== null} onOpenChange={(open) => !open && setQuoteBooking(null)}>
         <DialogContent className={quoteBooking?.request_status === "pending_review" ? "max-h-[92vh] max-w-6xl overflow-y-auto" : ""}>
           <DialogHeader>
