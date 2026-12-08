@@ -32,6 +32,7 @@ type BookingCalendarProps = {
   bookings: BookingCalendarItem[];
   loading?: boolean;
   onVisibleRangeChange?: (from: string, to: string) => void;
+  splitLayout?: boolean;
 };
 
 const activeStatuses = new Set(["confirmed", "checked_in", "invoiced", "in_use"]);
@@ -55,6 +56,7 @@ export function BookingCalendar({
   bookings,
   loading = false,
   onVisibleRangeChange,
+  splitLayout = false,
 }: BookingCalendarProps) {
   const [displayMonth, setDisplayMonth] = useState(() => startOfMonth(new Date()));
   const [selectedDate, setSelectedDate] = useState(() => new Date());
@@ -122,8 +124,14 @@ export function BookingCalendar({
   };
 
   return (
-    <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:p-5">
+    <Card
+      className={`overflow-hidden ${
+        splitLayout
+          ? "grid grid-cols-1 xl:grid-cols-[minmax(0,1.35fr)_minmax(300px,0.9fr)]"
+          : ""
+      }`}
+    >
+      <div className={`flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:p-5 ${splitLayout ? "xl:col-span-2" : ""}`}>
         <div className="flex items-center gap-3">
           <span className="grid size-10 place-items-center rounded-lg bg-brand/10 text-brand">
             <CalendarDays className="size-5" />
@@ -160,8 +168,8 @@ export function BookingCalendar({
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <div className="min-w-[700px]">
+      <div className="overflow-x-auto xl:min-w-0">
+        <div className={splitLayout ? "min-w-[600px] xl:min-w-0" : "min-w-[700px]"}>
           <div className="grid grid-cols-7 border-b bg-muted/30">
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
               <div key={day} className="px-2 py-2 text-center text-xs font-medium text-muted-foreground">
@@ -227,7 +235,13 @@ export function BookingCalendar({
         </div>
       </div>
 
-      <div className="grid gap-5 p-4 sm:p-5 lg:grid-cols-[1fr_0.8fr]">
+      <div
+        className={`grid gap-5 p-4 sm:p-5 ${
+          splitLayout
+            ? "xl:col-start-2 xl:row-start-2 xl:grid-cols-1"
+            : "lg:grid-cols-[1fr_0.8fr]"
+        }`}
+      >
         <section>
           <h3 className="font-display font-semibold">{format(selectedDate, "EEEE, d MMMM")}</h3>
           {selectedBookings.length ? (

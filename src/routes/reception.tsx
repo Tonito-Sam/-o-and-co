@@ -1529,7 +1529,13 @@ function Reception() {
         </Card>
       ) : null}
 
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div
+        className={
+          currentView === "bookings"
+            ? "space-y-4"
+            : "grid gap-6 xl:grid-cols-2"
+        }
+      >
         {currentView === "dashboard" && (
           <VisitorScheduleCard
             visitors={visitorsToday}
@@ -1570,6 +1576,7 @@ function Reception() {
                 bookings={calendarBookings}
                 loading={loading}
                 onVisibleRangeChange={updateCalendarRange}
+                splitLayout
               />
             ) : (
           <Card className="overflow-hidden">
