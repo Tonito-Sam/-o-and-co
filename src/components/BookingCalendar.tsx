@@ -36,6 +36,17 @@ type BookingCalendarProps = {
 };
 
 const activeStatuses = new Set(["confirmed", "checked_in", "invoiced", "in_use"]);
+const bookedStatuses = new Set([...activeStatuses, "approved", "booked", "completed"]);
+const pendingStatuses = new Set([
+  "held",
+  "pending",
+  "pending_review",
+  "requested",
+  "submitted",
+  "in_review",
+  "quoted",
+  "invoice_sent",
+]);
 
 const formatTime = (value: string) =>
   new Intl.DateTimeFormat("en-ZA", { hour: "2-digit", minute: "2-digit" }).format(
@@ -138,9 +149,17 @@ export function BookingCalendar({
           </span>
           <div>
             <h2 className="font-display text-lg font-semibold">{format(displayMonth, "MMMM yyyy")}</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {loading ? "Updating schedule…" : `${visibleBookings.length} bookings in this view`}
-            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span>{loading ? "Updating schedule…" : `${visibleBookings.length} bookings in this view`}</span>
+              <span className="inline-flex items-center gap-1">
+                <span aria-hidden="true" className="size-2 rounded-sm bg-brand/40" />
+                Booked
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span aria-hidden="true" className="size-2 rounded-sm bg-amber-300" />
+                Pending
+              </span>
+            </div>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -182,19 +201,36 @@ export function BookingCalendar({
               const dayBookings = bookingsByDay.get(dateKey(day)) ?? [];
               const isSelected = isSameDay(day, selectedDate);
               const isCurrentMonth = isSameMonth(day, displayMonth);
+              const hasBooked = dayBookings.some((booking) =>
+                bookedStatuses.has(booking.status.toLowerCase()),
+              );
+              const hasPending = dayBookings.some((booking) =>
+                pendingStatuses.has(booking.status.toLowerCase()),
+              );
+              const dayStatusLabel = [
+                hasBooked ? "booked" : "",
+                hasPending ? "pending" : "",
+              ].filter(Boolean).join(" and ");
+              const dayBackgroundClass = hasBooked && hasPending
+                ? "bg-gradient-to-br from-brand/10 to-amber-50"
+                : hasPending
+                  ? "bg-amber-50"
+                  : hasBooked
+                    ? "bg-brand/10"
+                    : "bg-card";
               return (
                 <button
                   key={dateKey(day)}
                   type="button"
                   aria-pressed={isSelected}
-                  aria-label={`${format(day, "EEEE, d MMMM yyyy")}, ${dayBookings.length} bookings`}
+                  aria-label={`${format(day, "EEEE, d MMMM yyyy")}, ${dayBookings.length} bookings${dayStatusLabel ? `, ${dayStatusLabel}` : ""}`}
                   onClick={() => {
                     setSelectedDate(day);
                     if (!isCurrentMonth) showMonth(day);
                   }}
                   className={`min-h-24 border-b border-r p-2 text-left transition-colors hover:bg-muted/40 ${
-                    isSelected ? "bg-brand/5 ring-2 ring-inset ring-brand" : "bg-card"
-                  } ${isCurrentMonth ? "" : "text-muted-foreground/60"}`}
+                    isSelected ? "ring-2 ring-inset ring-brand" : ""
+                  } ${dayBackgroundClass} ${isCurrentMonth ? "" : "text-muted-foreground/60"}`}
                 >
                   <span className={`grid size-7 place-items-center rounded-full text-xs ${
                     isSameDay(day, new Date()) ? "bg-brand text-brand-foreground" : ""
