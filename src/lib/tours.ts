@@ -40,6 +40,11 @@ const kyalamiPhotos = import.meta.glob<string>("../assets/virtual-tour/kyalami/*
   query: "?url",
   import: "default",
 });
+const kyalamiSpacePhotos = import.meta.glob<string>("../assets/virtual-tour/kyalami-spaces/*.jpg", {
+  eager: true,
+  query: "?url",
+  import: "default",
+});
 const rosebankPhotos = import.meta.glob<string>("../assets/virtual-tour/rosebank/*.jpg", {
   eager: true,
   query: "?url",
@@ -59,6 +64,12 @@ function photoUrl(photos: Record<string, string>, filename: string) {
   const image = Object.entries(photos).find(([path]) => path.endsWith(`/${filename}.jpg`))?.[1];
   if (!image) throw new Error(`Missing virtual tour photo: ${filename}`);
   return image;
+}
+
+function kyalamiSpaceViews(prefix: string, count: number) {
+  return Array.from({ length: count }, (_, index) =>
+    photoUrl(kyalamiSpacePhotos, `${prefix}-${String(index + 1).padStart(2, "0")}`),
+  );
 }
 
 function unionStationGalleryPhotoUrl(filename: string) {
@@ -111,6 +122,7 @@ const kyalami: Tour = {
       category: "reception",
       description: "A calm first impression for your visitors.",
       image: photoUrl(kyalamiPhotos, "_IGN3293"),
+      images: [photoUrl(kyalamiPhotos, "_IGN3293"), ...kyalamiSpaceViews("reception", 5)],
       hotspots: [
         { x: 60, y: 55, label: "Boardroom →", toSpaceId: "kyalami-boardroom" },
       ],
@@ -152,6 +164,70 @@ const kyalami: Tour = {
       capacity: "Fits 4–8",
       description: "Corner office with natural light and storage.",
       image: photoUrl(kyalamiPhotos, "_IGN3368"),
+    },
+    {
+      id: "kyalami-auditorium",
+      name: "Auditorium",
+      category: "event",
+      description: "A bright presentation venue with flexible seating.",
+      image: photoUrl(kyalamiSpacePhotos, "auditorium-01"),
+      images: kyalamiSpaceViews("auditorium", 4),
+    },
+    {
+      id: "kyalami-boardroom-2",
+      name: "Boardroom 2",
+      category: "meeting",
+      description: "A private boardroom for team discussions and client meetings.",
+      image: photoUrl(kyalamiSpacePhotos, "boardroom-2-01"),
+      images: kyalamiSpaceViews("boardroom-2", 4),
+    },
+    {
+      id: "kyalami-boardroom-3",
+      name: "Boardroom 3",
+      category: "meeting",
+      description: "A relaxed meeting space for focused conversations.",
+      image: photoUrl(kyalamiSpacePhotos, "boardroom-3-01"),
+      images: kyalamiSpaceViews("boardroom-3", 6),
+    },
+    {
+      id: "kyalami-meeting-room-1",
+      name: "Meeting Room 1",
+      category: "meeting",
+      description: "A compact meeting room with a central table and screen.",
+      image: photoUrl(kyalamiSpacePhotos, "meeting-1-01"),
+      images: kyalamiSpaceViews("meeting-1", 3),
+    },
+    {
+      id: "kyalami-meeting-room-2",
+      name: "Meeting Room 2",
+      category: "meeting",
+      description: "A smaller meeting room with a comfortable lounge setting.",
+      image: photoUrl(kyalamiSpacePhotos, "meeting-2-01"),
+      images: kyalamiSpaceViews("meeting-2", 4),
+    },
+    {
+      id: "kyalami-cafe",
+      name: "Cafe",
+      category: "shared",
+      description: "A welcoming cafe and casual gathering space.",
+      image: photoUrl(kyalamiSpacePhotos, "cafe-01"),
+      images: kyalamiSpaceViews("cafe", 6),
+    },
+    {
+      id: "kyalami-shared-lounge",
+      name: "Shared Lounge",
+      category: "shared",
+      description: "Comfortable shared seating for a break or informal conversation.",
+      image: photoUrl(kyalamiSpacePhotos, "shared-lounge-01"),
+      images: kyalamiSpaceViews("shared-lounge", 5),
+    },
+    {
+      id: "kyalami-courtyard",
+      name: "Courtyard",
+      category: "shared",
+      description: "An outdoor seating area with space to gather and unwind.",
+      image: photoUrl(kyalamiSpacePhotos, "courtyard-01"),
+      images: kyalamiSpaceViews("courtyard", 4),
     },
     ...additionalSpaces(
       "kyalami",
