@@ -118,10 +118,9 @@ function PrivacyPolicy() {
             <strong>Paystack</strong> when its payment checkout is used;
           </li>
           <li>
-            <strong>Resend or an SMTP email provider</strong>, depending on deployment
-            configuration, to deliver booking messages, service notifications, and customer
-            outreach. These providers receive recipient addresses and the message information needed
-            to send the email.
+            <strong>Office &amp; Co&apos;s configured SMTP email provider</strong> to deliver booking
+            messages, service notifications, and customer outreach. The provider receives recipient
+            addresses and the message information needed to send the email.
           </li>
           <li>
             <strong>Sage</strong> when an authorized organization connects its accounting service;

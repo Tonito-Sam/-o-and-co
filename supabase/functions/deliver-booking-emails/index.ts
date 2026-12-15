@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { sendSmtpEmail, smtpConfigurationError } from "../_shared/smtp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -168,10 +169,9 @@ Deno.serve(async (request) => {
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const apiKey = Deno.env.get("RESEND_API_KEY");
-  const sender = Deno.env.get("EMAIL_FROM");
   if (!supabaseUrl || !serviceRoleKey) return json({ error: "Booking email service is not configured." }, 503);
-  if (!apiKey || !sender) return json({ error: "Set RESEND_API_KEY and EMAIL_FROM to enable booking emails." }, 503);
+  const smtpError = smtpConfigurationError();
+  if (smtpError) return json({ error: smtpError }, 503);
 
   let bookingId: string;
   let dispatchToken: string;
@@ -222,18 +222,13 @@ Deno.serve(async (request) => {
 
     try {
       const content = emailContent(row);
-      const response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          from: sender,
-          to: [row.recipient_email],
-          subject: content.subject,
-          html: content.html,
-          text: content.text,
-        }),
+      await sendSmtpEmail({
+        to: row.recipient_email,
+        subject: content.subject,
+        html: content.html,
+        text: content.text,
+        messageId: `booking-${row.id}@officeandco.co.za`,
       });
-      if (!response.ok) throw new Error(`Email provider returned ${response.status}: ${(await response.text()).slice(0, 500)}`);
       await admin.from("booking_email_outbox").update({ status: "sent", sent_at: new Date().toISOString() }).eq("id", row.id);
       sent += 1;
     } catch (error) {

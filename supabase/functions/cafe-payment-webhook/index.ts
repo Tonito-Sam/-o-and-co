@@ -1,4 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { dispatchCafeOrderEmails } from "../_shared/cafe-order-emails.ts";
+import { smtpConfigurationError } from "../_shared/smtp.ts";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -56,6 +58,20 @@ Deno.serve(async (request) => {
   const admin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const deliverCustomerUpdate = async (orderId: string) => {
+    const configError = smtpConfigurationError();
+    if (configError) {
+      console.error("Café order email delivery is not configured.", configError);
+      return;
+    }
+    try {
+      const result = await dispatchCafeOrderEmails(admin, orderId);
+      if (result.failed > 0) console.error(`Café order ${orderId} has ${result.failed} failed email delivery attempt(s).`);
+      if (!result.has_deliveries) console.error(`Café order ${orderId} has no customer email recipient.`);
+    } catch (error) {
+      console.error("Could not deliver café order status email.", error);
+    }
+  };
   const { data: order, error: orderError } = await admin
     .from("cafe_orders")
     .select("id,amount_zar,payment_status,method,payment_reference")
@@ -66,7 +82,10 @@ Deno.serve(async (request) => {
   if (Number(payment.amount) !== Number(order.amount_zar) * 100 || payment.currency !== "ZAR") {
     return json({ error: "Payment amount or currency does not match the café order." }, 400);
   }
-  if (order.payment_status === "Paid") return json({ received: true });
+  if (order.payment_status === "Paid") {
+    await deliverCustomerUpdate(order.id);
+    return json({ received: true });
+  }
   if (order.payment_status !== "Pending verification") return json({ error: "Café order is not awaiting payment." }, 409);
 
   const paidAt = new Date().toISOString();
@@ -87,5 +106,6 @@ Deno.serve(async (request) => {
     action: "payment_confirmed",
     diff: { provider: "paystack", reference, amount_zar: order.amount_zar },
   });
+  await deliverCustomerUpdate(order.id);
   return json({ received: true });
 });

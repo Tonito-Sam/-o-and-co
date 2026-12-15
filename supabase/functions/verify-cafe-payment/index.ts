@@ -1,4 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { dispatchCafeOrderEmails } from "../_shared/cafe-order-emails.ts";
+import { smtpConfigurationError } from "../_shared/smtp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -56,7 +58,24 @@ Deno.serve(async (request) => {
     .maybeSingle();
   if (orderError) return json({ error: "Could not load the café order." }, 500);
   if (!order || order.method !== "Paystack") return json({ error: "Café payment not found." }, 404);
-  if (order.payment_status === "Paid") return json({ paid: true, order_id: order.id });
+  const deliverCustomerUpdate = async () => {
+    const configError = smtpConfigurationError();
+    if (configError) {
+      console.error("Café order email delivery is not configured.", configError);
+      return;
+    }
+    try {
+      const emailResult = await dispatchCafeOrderEmails(admin, order.id);
+      if (emailResult.failed > 0) console.error(`Café order ${order.id} has ${emailResult.failed} failed email delivery attempt(s).`);
+      if (!emailResult.has_deliveries) console.error(`Café order ${order.id} has no customer email recipient.`);
+    } catch (error) {
+      console.error("Could not deliver café order status email.", error);
+    }
+  };
+  if (order.payment_status === "Paid") {
+    await deliverCustomerUpdate();
+    return json({ paid: true, order_id: order.id });
+  }
   if (order.payment_status !== "Pending verification") return json({ error: "This café order is not awaiting payment." }, 409);
 
   let response: Response;
@@ -93,5 +112,6 @@ Deno.serve(async (request) => {
       diff: { provider: "paystack", reference, amount_zar: order.amount_zar },
     });
   }
+  await deliverCustomerUpdate();
   return json({ paid: true, order_id: order.id });
 });

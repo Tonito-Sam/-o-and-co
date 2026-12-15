@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { sendSmtpEmail, smtpConfigurationError } from "../_shared/smtp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -101,14 +102,11 @@ Deno.serve(async (request) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const apiKey = Deno.env.get("RESEND_API_KEY");
-  const sender = Deno.env.get("EMAIL_FROM");
   if (!supabaseUrl || !anonKey || !serviceRoleKey) {
     return json({ error: "Invoice email service is not configured." }, 503);
   }
-  if (!apiKey || !sender) {
-    return json({ error: "Set RESEND_API_KEY and EMAIL_FROM to enable invoice emails." }, 503);
-  }
+  const smtpError = smtpConfigurationError();
+  if (smtpError) return json({ error: smtpError }, 503);
 
   const authHeader = request.headers.get("authorization");
   if (!authHeader?.startsWith("Bearer ")) return json({ error: "Sign in to deliver this invoice." }, 401);
@@ -172,24 +170,13 @@ Deno.serve(async (request) => {
 
     try {
       const content = invoiceEmailContent(row.payload);
-      const response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-          "Idempotency-Key": row.id,
-        },
-        body: JSON.stringify({
-          from: sender,
-          to: [row.recipient_email],
-          subject: content.subject,
-          html: content.html,
-          text: content.text,
-        }),
+      await sendSmtpEmail({
+        to: row.recipient_email,
+        subject: content.subject,
+        html: content.html,
+        text: content.text,
+        messageId: `invoice-${row.id}@officeandco.co.za`,
       });
-      if (!response.ok) {
-        throw new Error(`Email provider returned ${response.status}: ${(await response.text()).slice(0, 500)}`);
-      }
       const { error: sentError } = await admin
         .from("invoice_email_outbox")
         .update({ status: "sent", sent_at: new Date().toISOString(), updated_at: new Date().toISOString() })

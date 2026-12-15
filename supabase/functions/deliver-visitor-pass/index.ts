@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { sendSmtpEmail, smtpConfigurationError } from "../_shared/smtp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -39,10 +40,9 @@ Deno.serve(async (request) => {
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
-  const apiKey = Deno.env.get("RESEND_API_KEY");
-  const sender = Deno.env.get("EMAIL_FROM");
   if (!supabaseUrl || !anonKey) return json({ error: "Visitor pass service is not configured." }, 503);
-  if (!apiKey || !sender) return json({ error: "Set RESEND_API_KEY and EMAIL_FROM to enable visitor pass emails." }, 503);
+  const smtpError = smtpConfigurationError();
+  if (smtpError) return json({ error: smtpError }, 503);
 
   let visitorId: string;
   let passToken: string;
@@ -122,19 +122,16 @@ Deno.serve(async (request) => {
     "Keep this pass and code private.",
   ].join("\n\n");
 
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      from: sender,
-      to: [passDetails.recipient_email],
+  try {
+    await sendSmtpEmail({
+      to: passDetails.recipient_email,
       subject: `Your visitor pass for ${passDetails.branch_name}`,
       html,
       text,
-    }),
-  });
-  if (!response.ok) {
-    return json({ error: `Email provider returned ${response.status}: ${(await response.text()).slice(0, 500)}` }, 502);
+      messageId: `visitor-pass-${visitorId}@officeandco.co.za`,
+    });
+  } catch (error) {
+    return json({ error: error instanceof Error ? error.message : "The visitor pass email could not be sent." }, 502);
   }
   return json({ sent: true });
 });

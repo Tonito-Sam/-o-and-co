@@ -17,13 +17,17 @@ Union Station has a separate visitor enquiry page (`/union-station`) and interna
 
 The `202612020001_invoice_email_and_in_app_notifications.sql` migration adds an invoice email outbox and routes invoice and one-off booking updates to the in-app notifications page. Invoice emails go to the tenant billing contact, booking/enquiry contact, or (when no explicit contact is present) the active organization admin. Assigned branch and community managers also receive copies for their branch. Organization members and matching signed-in contacts receive the in-app alert. One-off booking invoices continue through the booking email outbox to avoid duplicate customer emails. Invoice emails contain the reference, amount, due date, available line items, and a link to Billing; they do not attach a PDF.
 
-To enable email delivery, configure the Supabase project secrets `RESEND_API_KEY` and `EMAIL_FROM`, then deploy the function:
+The booking and invoice delivery functions must be deployed to the same Supabase project as the app. Booking requests, quotes, and booking invoices use `deliver-booking-emails`; tenant and café invoices use `deliver-invoice-emails`. They use the shared SMTP sender used by outreach and record delivery attempts in their outboxes.
+
+To enable Edge Function email delivery, configure the SMTP credentials and sender identity as Supabase project secrets, then deploy the handlers:
 
 ```sh
-supabase secrets set RESEND_API_KEY=<resend-api-key> EMAIL_FROM="Office & Co <bookings@officeand.co>"
+supabase secrets set SMTP_HOST=<smtp-host> SMTP_USER=<smtp-user> SMTP_PASS=<smtp-password> SMTP_PORT=465 SMTP_FROM=<sender-address> SMTP_FROM_NAME=<sender-name>
 supabase functions deploy deliver-booking-emails --no-verify-jwt --project-ref <project-ref>
 supabase functions deploy deliver-invoice-emails --project-ref <project-ref>
 ```
+
+Supabase Edge Functions need the SMTP host, credentials, port, and sender identity in project secrets; configuring SMTP only for Supabase Auth does not expose those credentials to Edge Functions. This helper requires implicit TLS on port 465.
 
 Apply `202610230001_public_booking_request_workflow.sql`, `202612020001_invoice_email_and_in_app_notifications.sql`, and `202612040007_invoice_manager_email_copies.sql` with the other migrations. The workflows write durable outbox rows before delivery; a missing email secret or failed provider request does not roll back a booking or invoice, and the delivery error is surfaced in the app.
 
@@ -51,6 +55,8 @@ Café orders are created by `public.create_cafe_order`, which validates the auth
 
 The Café Manager counter-order flow uses `public.create_cafe_assisted_order`. Walk-in tenant orders support cash and Paystack only; they do not create tenant-account invoices. Guest hospitality, CEO/Owner, and staff orders are recorded as internal accounts, not unpaid balances. Staff accounts must select an Office & Co staff member assigned to that branch. Café Managers can create counter orders; Café Managers and Community Managers can review internal accounts for their assigned branches, while the Group CEO and Finance can review across branches. Assisted Paystack orders use the customer email entered by the Café Manager.
 
+The `202612150001_cafe_customer_order_updates.sql` migration adds customer email capture for assisted orders, scoped in-app notifications for order status transitions, and a durable café email outbox. App orders use the signed-in purchaser's email; assisted tenant, guest, and CEO/Owner orders ask the Café Manager to enter the customer's email, while staff-account orders use the selected staff member's profile email. Café status emails are sent on receipt, acceptance, preparation, readiness, and collection. Customers can follow preparation status in Café order history; staff see queued orders on the Café overview and kitchen board.
+
 Apply `202611060001_cafe_atomic_checkout.sql`, `202611060002_rosebank_chicken_prego.sql`, `202611170001_cafe_paystack_inline_access_code.sql`, and `202612080002_cafe_assisted_orders_and_internal_accounts.sql` after the base schema and existing café migrations. The second migration adds the omitted Rosebank Chicken Prego entry from the supplied menu; the Paystack migration stores the server-created access code needed to resume the inline modal. Configure `PAYSTACK_SECRET_KEY` and `SITE_URL` as Supabase function secrets, then deploy:
 
 ```sh
@@ -58,9 +64,10 @@ supabase secrets set PAYSTACK_SECRET_KEY=<paystack-secret-key> SITE_URL=https://
 supabase functions deploy initialize-cafe-payment
 supabase functions deploy verify-cafe-payment
 supabase functions deploy cafe-payment-webhook --no-verify-jwt
+supabase functions deploy deliver-cafe-order-emails
 ```
 
-Configure the Paystack dashboard webhook URL as `https://<project-ref>.supabase.co/functions/v1/cafe-payment-webhook`. Keep the Paystack secret only in Supabase; the browser opens Paystack InlineJS with the server-created access code, and the server verifies payment before an order enters the kitchen queue. Until the migrations and functions are deployed with valid credentials, Paystack checkout will fail closed and orders will not appear in the kitchen queue.
+Configure the Paystack dashboard webhook URL as `https://<project-ref>.supabase.co/functions/v1/cafe-payment-webhook`. Keep the Paystack secret only in Supabase; the browser opens Paystack InlineJS with the server-created access code, and the server verifies payment before an order enters the kitchen queue. The café order-email function uses the same SMTP secrets as booking and invoice delivery. Deploy it after applying the customer-status migration. Until the migrations and functions are deployed with valid SMTP credentials, Paystack checkout will fail closed and orders will not appear in the kitchen queue.
 
 Keep `VITE_CAFE_PAYSTACK_ENABLED` unset or `false` until the migration, all three functions, secrets, and webhook have been verified in the target environment. Set it to `true` only in that environment's frontend build configuration to expose the payment option.
 

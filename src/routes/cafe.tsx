@@ -70,6 +70,19 @@ async function getEdgeFunctionErrorMessage(error: { message: string; context: un
   return error.message;
 }
 
+async function deliverCafeOrderEmail(orderId: string) {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error("Café order updates cannot be emailed because Supabase is not configured.");
+  const { data, error } = await supabase.functions.invoke("deliver-cafe-order-emails", {
+    body: { order_id: orderId },
+  });
+  if (error) throw new Error(await getEdgeFunctionErrorMessage(error));
+  if (!data?.has_deliveries) throw new Error("No customer email address is on file for this café order.");
+  if (Number(data?.failed ?? 0) > 0) {
+    throw new Error(`${data.failed} customer email${data.failed === 1 ? "" : "s"} could not be delivered.`);
+  }
+}
+
 function CafeProductImage({ product, className }: { product: CafeProduct; className: string }) {
   if (!product.image) {
     return (
@@ -83,8 +96,8 @@ function CafeProductImage({ product, className }: { product: CafeProduct; classN
 
 export const Route = createFileRoute("/cafe")({
   head: () => ({ meta: [{ title: "Café — WorkspaceOS" }] }),
-  validateSearch: (search: Record<string, unknown>): { view?: "kitchen" | "counter"; payment_reference?: string } => ({
-    ...(search.view === "kitchen" || search.view === "counter" ? { view: search.view } : {}),
+  validateSearch: (search: Record<string, unknown>): { view?: "kitchen" | "counter" | "orders"; payment_reference?: string } => ({
+    ...(search.view === "kitchen" || search.view === "counter" || search.view === "orders" ? { view: search.view } : {}),
     ...(typeof search.payment_reference === "string" && /^oco-cafe-[0-9a-f-]{36}-[0-9a-f-]{36}$/i.test(search.payment_reference)
       ? { payment_reference: search.payment_reference }
       : {}),
@@ -129,8 +142,15 @@ function Cafe() {
   const canManagePantry = isBranchManager || role.id === "cafe-manager";
   const canReviewRestockRequests = isBranchManager;
   const defaultTab = isAdmin ? "admin" : "shop";
-  const initialTab = view === "kitchen" && isAdmin ? "kitchen" : view === "counter" && isCafeManager ? "counter" : defaultTab;
+  const initialTab = view === "kitchen" && isAdmin
+    ? "kitchen"
+    : view === "counter" && isCafeManager
+      ? "counter"
+      : view === "orders"
+        ? "orders"
+        : defaultTab;
   const [tab, setTab] = useState(initialTab);
+  const [newCafeOrdersCount, setNewCafeOrdersCount] = useState(0);
   const [cart, setCart] = useState<Record<string, number>>({});
   const cartCount = Object.values(cart).reduce((total, quantity) => total + quantity, 0);
   const [workBranch, setWorkBranch] = useState("");
@@ -189,7 +209,13 @@ function Cafe() {
   }, [isCafeManager, navigate, paymentReference, view]);
 
   useEffect(() => {
-    setTab(view === "kitchen" && isAdmin ? "kitchen" : view === "counter" && isCafeManager ? "counter" : defaultTab);
+    setTab(view === "kitchen" && isAdmin
+      ? "kitchen"
+      : view === "counter" && isCafeManager
+        ? "counter"
+        : view === "orders"
+          ? "orders"
+          : defaultTab);
   }, [defaultTab, isAdmin, isCafeManager, view]);
 
   useEffect(() => {
@@ -278,10 +304,19 @@ function Cafe() {
           : "Order from your branch café and have it ready when you walk in. Charge to your account or pay now."}
       />
 
+      {isAdmin && (
+        <CafeNewOrderBanner
+          branches={operationsBranches}
+          defaultBranch={branch}
+          onCountChange={setNewCafeOrdersCount}
+          onOpenKitchen={() => setTab("kitchen")}
+        />
+      )}
+
       <Tabs value={tab} onValueChange={setTab} className="space-y-4">
         <TabsList className="flex-wrap h-auto">
           {isAdmin && <TabsTrigger value="admin" className="gap-1.5"><ChefHat className="size-3.5" />Admin · Products</TabsTrigger>}
-          {isAdmin && <TabsTrigger value="kitchen" className="gap-1.5"><Coffee className="size-3.5" />Kitchen board</TabsTrigger>}
+          {isAdmin && <TabsTrigger value="kitchen" className="gap-1.5"><Coffee className="size-3.5" />Kitchen board{newCafeOrdersCount > 0 && <Badge className="ml-1 h-5 min-w-5 justify-center bg-emerald-600 px-1 text-[10px] text-white">{newCafeOrdersCount}</Badge>}</TabsTrigger>}
           {isCafeManager && <TabsTrigger value="counter" className="gap-1.5"><ShoppingBag className="size-3.5" />Counter orders</TabsTrigger>}
           {canViewInternalAccounts && <TabsTrigger value="internal" className="gap-1.5"><ReceiptText className="size-3.5" />Internal accounts</TabsTrigger>}
           {canManagePantry && <TabsTrigger value="pantry" className="gap-1.5"><Package className="size-3.5" />Pantry &amp; inventory</TabsTrigger>}
@@ -1220,6 +1255,128 @@ function playCafeOrderAlertSound(context: AudioContext) {
   });
 }
 
+function CafeNewOrderBanner({
+  branches,
+  defaultBranch,
+  onCountChange,
+  onOpenKitchen,
+}: {
+  branches: Array<{ id: string; name: string }>;
+  defaultBranch: string;
+  onCountChange: (count: number) => void;
+  onOpenKitchen: () => void;
+}) {
+  const [branchId, setBranchId] = useState("");
+  const [orders, setOrders] = useState<CafeKitchenOrder[]>([]);
+  const [error, setError] = useState("");
+  const branch = branches.find((item) => item.id === branchId);
+
+  useEffect(() => {
+    if (branches.some((item) => item.id === branchId)) return;
+    setBranchId(branches.find((item) => item.name === defaultBranch)?.id ?? branches[0]?.id ?? "");
+  }, [branchId, branches, defaultBranch]);
+
+  useEffect(() => {
+    const supabase = getSupabaseClient();
+    if (!supabase || !branchId) {
+      setOrders([]);
+      setError(supabase ? "" : "Supabase is not configured.");
+      return;
+    }
+
+    let active = true;
+    const refresh = async () => {
+      const { data, error: loadError } = await supabase
+        .from("cafe_orders")
+        .select("id,branch_id,item,amount_zar,method,order_source,account_type,status,organization_name,purchaser_name,created_at")
+        .eq("branch_id", branchId)
+        .eq("status", "queued")
+        .order("created_at", { ascending: true });
+      if (!active) return;
+      if (loadError) {
+        setOrders([]);
+        setError(loadError.message);
+      } else {
+        setOrders((data ?? []) as CafeKitchenOrder[]);
+        setError("");
+      }
+    };
+
+    const channel = supabase
+      .channel(`cafe-new-order-banner-${branchId}`)
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "cafe_orders",
+        filter: `branch_id=eq.${branchId}`,
+      }, (payload) => {
+        const order = payload.new as CafeKitchenOrder;
+        if (!order?.id) {
+          if (payload.eventType === "DELETE") {
+            const deleted = payload.old as Pick<CafeKitchenOrder, "id">;
+            setOrders((current) => current.filter((item) => item.id !== deleted.id));
+          }
+          return;
+        }
+        setOrders((current) => {
+          if (order.status.toLowerCase() !== "queued") {
+            return current.filter((item) => item.id !== order.id);
+          }
+          return current.some((item) => item.id === order.id)
+            ? current.map((item) => item.id === order.id ? order : item)
+            : [...current, order].sort((first, second) => first.created_at.localeCompare(second.created_at));
+        });
+      })
+      .subscribe();
+
+    void refresh();
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
+  }, [branchId]);
+
+  useEffect(() => {
+    onCountChange(orders.length);
+  }, [onCountChange, orders.length]);
+
+  if (error) {
+    return <p role="alert" className="mb-4 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm">New café orders could not be loaded: {error}</p>;
+  }
+  if (orders.length === 0) return null;
+
+  return (
+    <section aria-live="polite" className="mb-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-500/15 text-emerald-700 motion-safe:animate-pulse dark:text-emerald-300">
+            <BellRing className="size-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 font-semibold text-emerald-800 dark:text-emerald-200">
+              {orders.length} new order{orders.length === 1 ? "" : "s"} waiting for acceptance
+              <Badge className="bg-emerald-600 text-white">{branch?.name ?? "Café"}</Badge>
+            </div>
+            <p className="text-sm text-muted-foreground">Review and accept each order to start kitchen preparation.</p>
+          </div>
+        </div>
+        <Button type="button" onClick={onOpenKitchen} className="bg-emerald-700 text-white hover:bg-emerald-800">
+          Open kitchen board
+        </Button>
+      </div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {orders.slice(0, 3).map((order) => (
+          <div key={order.id} className="rounded-md border border-emerald-500/25 bg-background/80 px-3 py-2">
+            <div className="text-sm font-medium">{order.purchaser_name || order.organization_name || "Café customer"}</div>
+            <div className="mt-0.5 truncate text-xs text-muted-foreground">{order.item}</div>
+          </div>
+        ))}
+        {orders.length > 3 && <div className="self-center text-xs text-muted-foreground">and {orders.length - 3} more waiting</div>}
+      </div>
+    </section>
+  );
+}
+
 function KitchenBoard({ defaultBranch, canPickBranch }: { defaultBranch: string; canPickBranch: boolean }) {
   const [branch, setBranch] = useState(defaultBranch);
   const [branchNames, setBranchNames] = useState<Record<string, string>>({});
@@ -1325,8 +1482,10 @@ function KitchenBoard({ defaultBranch, canPickBranch }: { defaultBranch: string;
     ? orders.filter((order) => Boolean(selectedBranchId) && order.branch_id === selectedBranchId)
     : orders;
   const incomingOrder = branchOrders.find((order) => newOrderAlertIds.includes(order.id) && order.status.toLowerCase() === "queued");
+  const waitingForAcceptance = branchOrders.filter((order) => order.status.toLowerCase() === "queued");
+  const soundOrder = waitingForAcceptance[0];
   useEffect(() => {
-    if (!incomingOrder?.id || !orderSoundEnabled) return;
+    if (!soundOrder?.id || !orderSoundEnabled) return;
     const playAlert = () => {
       const context = audioContextRef.current;
       if (context) playCafeOrderAlertSound(context);
@@ -1334,9 +1493,8 @@ function KitchenBoard({ defaultBranch, canPickBranch }: { defaultBranch: string;
     playAlert();
     const interval = window.setInterval(playAlert, 15_000);
     return () => window.clearInterval(interval);
-  }, [incomingOrder?.id, orderSoundEnabled]);
+  }, [soundOrder?.id, orderSoundEnabled]);
 
-  const waitingForAcceptance = branchOrders.filter((order) => order.status.toLowerCase() === "queued");
   const today = new Date().toISOString().slice(0, 10);
   const month = today.slice(0, 7);
   const ordersToday = branchOrders.filter((order) => order.created_at.startsWith(today));
@@ -1381,7 +1539,12 @@ function KitchenBoard({ defaultBranch, canPickBranch }: { defaultBranch: string;
       if (nextStatus === "accepted") {
         setNewOrderAlertIds((current) => current.filter((id) => id !== order.id));
       }
-      toast.success(`Order moved to ${nextStatus}.`);
+      try {
+        await deliverCafeOrderEmail(order.id);
+        toast.success(`Order moved to ${nextStatus}; customer update sent.`);
+      } catch (emailError) {
+        toast.warning(`Order moved to ${nextStatus}, but the customer email needs attention: ${emailError instanceof Error ? emailError.message : "delivery failed"}`);
+      }
     }
     setUpdatingId(null);
   };
@@ -1417,20 +1580,27 @@ function KitchenBoard({ defaultBranch, canPickBranch }: { defaultBranch: string;
         <StatCard label="Internal accounts (month)" value={formatZAR(internalAccountValue)} hint={`${internalAccountsThisMonth.length} orders`} accent="brand" />
       </div>
       {waitingForAcceptance.length > 0 && (
-        <div role="status" aria-live="polite" className="flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3">
+        <div role="status" aria-live="polite" className="flex items-center justify-between gap-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3">
           <div>
             <div className="text-sm font-semibold">{waitingForAcceptance.length} order{waitingForAcceptance.length === 1 ? "" : "s"} waiting for acceptance</div>
             <div className="mt-0.5 text-xs text-muted-foreground">Review each order and accept it before preparation begins.</div>
           </div>
-          <Badge variant="outline" className="border-warning/40 text-warning">New</Badge>
+          <Badge className="bg-emerald-600 text-white motion-safe:animate-pulse">New</Badge>
         </div>
       )}
       {error && <p role="alert" className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm">Kitchen orders unavailable: {error}</p>}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {kitchenColumns.map((column) => {
           const columnOrders = branchOrders.filter((order) => order.status.toLowerCase() === column.status);
+          const stageTone = {
+            queued: "border-emerald-500/40 bg-emerald-500/5",
+            accepted: "border-sky-500/40 bg-sky-500/5",
+            preparing: "border-amber-500/40 bg-amber-500/5",
+            ready: "border-blue-500/40 bg-blue-500/5",
+            collected: "border-muted bg-muted/20",
+          }[column.status];
           return (
-            <div key={column.status} className="rounded-lg bg-muted/40 p-3">
+            <div key={column.status} className={`rounded-lg border p-3 ${stageTone}`}>
               <div className="mb-3 flex items-center justify-between">
                 <div className="text-xs font-semibold uppercase tracking-wider text-foreground/70">{column.label}</div>
                 <Badge variant="outline" className="text-[10px]">{columnOrders.length}</Badge>
@@ -1439,9 +1609,9 @@ function KitchenBoard({ defaultBranch, canPickBranch }: { defaultBranch: string;
                 {loading && orders.length === 0 ? (
                   <p className="py-4 text-center text-xs text-muted-foreground">Loading orders…</p>
                 ) : columnOrders.map((order) => (
-                  <div key={order.id} className={`card-soft space-y-3 p-3 ${newOrderAlertIds.includes(order.id) ? "border-warning/60 ring-1 ring-warning/20" : ""}`}>
+                  <div key={order.id} className={`card-soft space-y-3 p-3 ${order.status.toLowerCase() === "queued" ? "border-emerald-500/70 bg-emerald-500/5 ring-1 ring-emerald-500/30 motion-safe:animate-pulse" : ""}`}>
                     <div className="flex items-start gap-2">
-                      <div className="grid size-8 shrink-0 place-items-center rounded-md bg-warning/15 text-warning"><Coffee className="size-4" /></div>
+                      <div className={`grid size-8 shrink-0 place-items-center rounded-md ${column.status === "queued" ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : column.status === "preparing" ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : column.status === "ready" ? "bg-blue-500/15 text-blue-700 dark:text-blue-300" : "bg-sky-500/15 text-sky-700 dark:text-sky-300"}`}><Coffee className="size-4" /></div>
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-medium leading-tight">{order.item}</div>
                         <div className="mt-0.5 text-[11px] text-muted-foreground">{order.purchaser_name || order.organization_name || "Café customer"} · {branchNames[order.branch_id] ?? "Unknown branch"}</div>
@@ -1470,7 +1640,7 @@ function KitchenBoard({ defaultBranch, canPickBranch }: { defaultBranch: string;
           <div className="w-full max-w-2xl">
             <div className="mb-8 flex items-center justify-between gap-4">
               <div className="flex items-center gap-3 text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300"><BellRing className="size-5" />New café order</div>
-              <Badge className="border border-amber-300/30 bg-amber-300/10 text-amber-200">Needs acceptance</Badge>
+              <Badge className="border border-emerald-300/30 bg-emerald-300/10 text-emerald-200">Needs acceptance</Badge>
             </div>
             <div className="text-sm font-medium text-white/55">ORDER NUMBER</div>
             <div className="mt-1 font-mono text-2xl font-semibold tracking-wider">#{incomingOrder.id.slice(0, 8).toUpperCase()}</div>
@@ -1626,6 +1796,11 @@ function Shop({ view, branch, onBranchChange, liveBranches, canPickBranch, payst
         throw new Error("Paystack did not return a checkout session.");
       }
 
+      try {
+        await deliverCafeOrderEmail(order.order_id);
+      } catch (emailError) {
+        toast.warning(`Your café order was placed, but its status email needs attention: ${emailError instanceof Error ? emailError.message : "delivery failed"}`);
+      }
       checkoutRequest.current = null;
       onCartChange({});
       const accountInvoice: Invoice | null = order.invoice_id && order.invoice_reference
@@ -1846,7 +2021,7 @@ function AssistedOrders({
   const [staffId, setStaffId] = useState("");
   const [staff, setStaff] = useState<CafeAssistedStaff[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<"Cash" | "Paystack">("Cash");
-  const [paymentEmail, setPaymentEmail] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
   const [productId, setProductId] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [cart, setCart] = useState<Record<string, number>>({});
@@ -1990,13 +2165,15 @@ function AssistedOrders({
       toast.error("Select the staff member for this order.");
       return;
     }
+    if (accountType === "tenant_walk_in" || accountType === "guest_hospitality" || accountType === "ceo_owner") {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())) {
+        toast.error("Enter a valid customer email address for order updates.");
+        return;
+      }
+    }
     if (accountType === "tenant_walk_in" && paymentMethod === "Paystack") {
       if (!paystackEnabled) {
         toast.error("Paystack is not enabled for café orders.");
-        return;
-      }
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(paymentEmail.trim())) {
-        toast.error("Enter the tenant's email address for Paystack.");
         return;
       }
     }
@@ -2018,7 +2195,7 @@ function AssistedOrders({
       customerName,
       organizationId,
       staffId,
-      paymentEmail,
+      customerEmail,
     });
     if (checkoutRequest.current?.signature !== signature) {
       checkoutRequest.current = { signature, id: crypto.randomUUID() };
@@ -2041,11 +2218,18 @@ function AssistedOrders({
         p_customer_name: customerName.trim() || null,
         p_organization_id: organizationId === "none" ? null : organizationId,
         p_staff_profile_id: accountType === "staff" ? staffId : null,
-        p_payment_email: accountType === "tenant_walk_in" && paymentMethod === "Paystack" ? paymentEmail.trim() : null,
+        p_payment_email: accountType === "tenant_walk_in" && paymentMethod === "Paystack" ? customerEmail.trim() : null,
       });
       if (orderError) throw new Error(orderError.message);
 
       const order = data as CafeCheckoutResult;
+      if (customerEmail.trim()) {
+        const { error: contactError } = await supabase.rpc("set_cafe_order_customer_email", {
+          _order_id: order.order_id,
+          _email: customerEmail.trim(),
+        });
+        if (contactError) throw new Error(`The counter order was created, but its customer email could not be saved: ${contactError.message}`);
+      }
       if (method === "Paystack") {
         const { data: payment, error: paymentError } = await supabase.functions.invoke("initialize-cafe-payment", {
           body: { order_id: order.order_id },
@@ -2077,15 +2261,22 @@ function AssistedOrders({
         } else {
           throw new Error("Paystack did not return a checkout session.");
         }
-      } else if (method === "Cash") {
-        toast.success(`Cash payment recorded for counter order ${order.order_id}.`);
       } else {
-        toast.success(`${CAFE_ASSISTED_ACCOUNT_LABELS[accountType]} order ${order.order_id} recorded.`);
+        try {
+          await deliverCafeOrderEmail(order.order_id);
+        } catch (emailError) {
+          toast.warning(`The counter order was recorded, but its status email needs attention: ${emailError instanceof Error ? emailError.message : "delivery failed"}`);
+        }
+        if (method === "Cash") {
+          toast.success(`Cash payment recorded for counter order ${order.order_id}.`);
+        } else {
+          toast.success(`${CAFE_ASSISTED_ACCOUNT_LABELS[accountType]} order ${order.order_id} recorded.`);
+        }
       }
 
       setCart({});
       setCustomerName("");
-      setPaymentEmail("");
+      setCustomerEmail("");
       setOrganizationId("none");
       setStaffId("");
       checkoutRequest.current = null;
@@ -2174,12 +2365,13 @@ function AssistedOrders({
                   </SelectContent>
                 </Select>
               </div>
-              {paymentMethod === "Paystack" && (
-                <div className="space-y-1.5">
-                  <Label>Tenant email for payment</Label>
-                  <Input type="email" autoComplete="email" value={paymentEmail} onChange={(event) => setPaymentEmail(event.target.value)} />
-                </div>
-              )}
+            </div>
+          )}
+          {(accountType === "tenant_walk_in" || accountType === "guest_hospitality" || accountType === "ceo_owner") && (
+            <div className="space-y-1.5">
+              <Label>{accountType === "tenant_walk_in" ? "Tenant email for order updates" : accountType === "guest_hospitality" ? "Guest email for order updates" : "CEO / owner email for order updates"}</Label>
+              <Input type="email" autoComplete="email" required value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} />
+              {paymentMethod === "Paystack" && <p className="text-xs text-muted-foreground">This email is also used for Paystack payment confirmation.</p>}
             </div>
           )}
           {accountType === "staff" && (
@@ -2426,6 +2618,7 @@ const STATUS_TONE: Record<string, string> = {
 type CafeOrderRow = {
   id: string;
   branch_id: string | null;
+  staff_profile_id: string | null;
   order_source: string;
   invoice_id: string | null;
   organization_name: string | null;
@@ -2433,6 +2626,7 @@ type CafeOrderRow = {
   items: unknown;
   amount_zar: number | null;
   method: string | null;
+  status: string;
   payment_status: string;
   due_date: string | null;
   created_at: string;
@@ -2440,6 +2634,7 @@ type CafeOrderRow = {
 
 type CafeOrderInvoice = Invoice & {
   orderId: string;
+  orderStatus: string;
 };
 
 function MyOrders({ branch, active }: { branch: string; active: boolean }) {
@@ -2452,6 +2647,7 @@ function MyOrders({ branch, active }: { branch: string; active: boolean }) {
   useEffect(() => {
     if (!active) return;
     let current = true;
+    let removeOrderChannel: (() => void) | null = null;
     setOrdersLoading(true);
     setOrdersError("");
 
@@ -2476,26 +2672,57 @@ function MyOrders({ branch, active }: { branch: string; active: boolean }) {
         return;
       }
 
-      const [{ data: orderRows, error: orderError }, { data: branchRows }] = await Promise.all([
+      const channel = supabase
+        .channel(`cafe-my-orders-${userResult.user.id}`)
+        .on("postgres_changes", {
+          event: "UPDATE",
+          schema: "public",
+          table: "cafe_orders",
+        }, (payload) => {
+          const updated = payload.new as Pick<CafeOrderRow, "id" | "status" | "payment_status">;
+          if (!updated?.id) return;
+          setOrders((currentOrders) => currentOrders.map((invoice) => invoice.orderId === updated.id
+            ? {
+                ...invoice,
+                orderStatus: updated.status,
+                status: updated.payment_status as Invoice["status"],
+              }
+            : invoice));
+        })
+        .subscribe();
+      removeOrderChannel = () => { void supabase.removeChannel(channel); };
+
+      const [
+        { data: orderRows, error: orderError },
+        { data: staffOrderRows, error: staffOrderError },
+        { data: branchRows },
+      ] = await Promise.all([
         supabase
           .from("cafe_orders")
-          .select("id,branch_id,order_source,invoice_id,organization_name,purchaser_name,items,amount_zar,method,payment_status,due_date,created_at")
+          .select("id,branch_id,staff_profile_id,order_source,invoice_id,organization_name,purchaser_name,items,amount_zar,method,status,payment_status,due_date,created_at")
           .eq("profile_id", userResult.user.id)
           .eq("order_source", "app")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("cafe_orders")
+          .select("id,branch_id,staff_profile_id,order_source,invoice_id,organization_name,purchaser_name,items,amount_zar,method,status,payment_status,due_date,created_at")
+          .eq("staff_profile_id", userResult.user.id)
+          .eq("account_type", "staff")
           .order("created_at", { ascending: false }),
         supabase.from("branches").select("id,name"),
       ]);
       if (!current) return;
-      if (orderError) {
+      if (orderError || staffOrderError) {
         setOrders([]);
-        setOrdersError(orderError.message);
+        setOrdersError(orderError?.message ?? staffOrderError?.message ?? "Could not load café orders.");
         setOrdersLoading(false);
         return;
       }
 
       const branchNames = new Map((branchRows ?? []).map(({ id, name }) => [id, name]));
-      const savedOrders = ((orderRows ?? []) as CafeOrderRow[]).map((row): CafeOrderInvoice => ({
+      const savedOrders = ([...(orderRows ?? []), ...(staffOrderRows ?? [])] as CafeOrderRow[]).map((row): CafeOrderInvoice => ({
         orderId: row.id,
+        orderStatus: row.status,
         id: row.invoice_id ?? row.id,
         tenant: row.organization_name ?? "Public customer",
         amount: Number(row.amount_zar ?? 0),
@@ -2513,7 +2740,10 @@ function MyOrders({ branch, active }: { branch: string; active: boolean }) {
     };
 
     void loadOrders();
-    return () => { current = false; };
+    return () => {
+      current = false;
+      removeOrderChannel?.();
+    };
   }, [active, branch]);
 
   const rows = orders.filter((invoice) => invoice.kind === "cafe");
@@ -2586,12 +2816,13 @@ function MyOrders({ branch, active }: { branch: string; active: boolean }) {
               <TableHead>Items</TableHead>
               <TableHead>Method</TableHead>
               <TableHead className="text-right">Total</TableHead>
-              <TableHead>Status</TableHead>
+              <TableHead>Payment</TableHead>
+              <TableHead>Preparation</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {ordersLoading && <TableRow><TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground"><LoaderCircle className="mr-2 inline size-4 animate-spin" />Loading orders</TableCell></TableRow>}
+            {ordersLoading && <TableRow><TableCell colSpan={8} className="py-8 text-center text-sm text-muted-foreground"><LoaderCircle className="mr-2 inline size-4 animate-spin" />Loading orders</TableCell></TableRow>}
             {rows.map((invoice) => (
               <TableRow key={invoice.id}>
                 <TableCell>
@@ -2613,6 +2844,21 @@ function MyOrders({ branch, active }: { branch: string; active: boolean }) {
                 <TableCell className="text-xs">{invoice.method}</TableCell>
                 <TableCell className="text-right tabular-nums">{formatZAR(invoice.amount)}</TableCell>
                 <TableCell><Badge variant="outline" className={STATUS_TONE[invoice.status]}>{invoice.status}</Badge></TableCell>
+                <TableCell>
+                  <Badge
+                    variant="outline"
+                    className={
+                      invoice.orderStatus === "queued" ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        : invoice.orderStatus === "accepted" ? "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                          : invoice.orderStatus === "preparing" ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                            : invoice.orderStatus === "ready" ? "border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300"
+                              : invoice.orderStatus === "collected" ? "border-success/30 bg-success/10 text-success"
+                                : "bg-muted text-muted-foreground"
+                    }
+                  >
+                    {invoice.orderStatus.replaceAll("_", " ")}
+                  </Badge>
+                </TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-1.5">
                     {invoice.method === "Paystack" && invoice.status === "Pending verification" && (
@@ -2624,7 +2870,7 @@ function MyOrders({ branch, active }: { branch: string; active: boolean }) {
                 </TableCell>
               </TableRow>
             ))}
-            {!ordersLoading && rows.length === 0 && <TableRow><TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-8">No café orders yet.</TableCell></TableRow>}
+            {!ordersLoading && rows.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-8">No café orders yet.</TableCell></TableRow>}
           </TableBody>
         </Table>
       </div>

@@ -1,11 +1,12 @@
-export const OUTREACH_EMAIL = "marketing@officeandco.co.za";
-export const OUTREACH_FROM = `Office & Co <${OUTREACH_EMAIL}>`;
+export const OUTREACH_EMAIL = Deno.env.get("SMTP_FROM")?.trim() || "marketing@officeandco.co.za";
+export const OUTREACH_FROM = `${Deno.env.get("SMTP_FROM_NAME")?.trim() || "Office & Co"} <${OUTREACH_EMAIL}>`;
 
 type SmtpMessage = {
   to: string;
   subject: string;
   text: string;
   html: string;
+  messageId?: string;
 };
 
 function encodeBase64(value: string) {
@@ -21,12 +22,13 @@ function wrapBase64(value: string) {
   return encodeBase64(value).match(/.{1,76}/g)?.join("\r\n") ?? "";
 }
 
-function createMimeMessage({ to, subject, text, html }: SmtpMessage) {
+function createMimeMessage({ to, subject, text, html, messageId }: SmtpMessage) {
   const boundary = `oandco_${crypto.randomUUID().replace(/-/g, "")}`;
   return [
     `From: ${OUTREACH_FROM}`,
     `To: <${to}>`,
     `Reply-To: ${OUTREACH_EMAIL}`,
+    `Message-ID: <${messageId ?? `${crypto.randomUUID()}@officeandco.co.za`}>`,
     `Subject: =?UTF-8?B?${encodeBase64(subject)}?=`,
     "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary=\"${boundary}\"`,
@@ -45,6 +47,25 @@ function createMimeMessage({ to, subject, text, html }: SmtpMessage) {
   ].join("\r\n");
 }
 
+export function smtpConfigurationError() {
+  const hostname = Deno.env.get("SMTP_HOST")?.trim();
+  const username = Deno.env.get("SMTP_USER")?.trim();
+  const password = Deno.env.get("SMTP_PASS");
+  const port = Number(Deno.env.get("SMTP_PORT") ?? "465");
+  const senderName = Deno.env.get("SMTP_FROM_NAME")?.trim();
+  const senderEmail = Deno.env.get("SMTP_FROM")?.trim();
+  if (!hostname || !username || !password) {
+    return "SMTP is not configured. Set SMTP_HOST, SMTP_USER, SMTP_PASS, SMTP_PORT, SMTP_FROM, and SMTP_FROM_NAME secrets.";
+  }
+  if (port !== 465) {
+    return "Supabase SMTP delivery requires implicit TLS on port 465; ports 25 and 587 are blocked.";
+  }
+  if (!senderName || /[\r\n<>]/.test(senderName) || !senderEmail || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(senderEmail)) {
+    return "Set a valid SMTP_FROM and SMTP_FROM_NAME sender identity.";
+  }
+  return null;
+}
+
 export async function sendSmtpEmail(message: SmtpMessage) {
   const hostname = Deno.env.get("SMTP_HOST")?.trim();
   const username = Deno.env.get("SMTP_USER")?.trim();
@@ -57,11 +78,16 @@ export async function sendSmtpEmail(message: SmtpMessage) {
   if (port !== 465) {
     throw new Error("Supabase SMTP delivery requires implicit TLS on port 465; ports 25 and 587 are blocked.");
   }
+  const configError = smtpConfigurationError();
+  if (configError) throw new Error(configError);
   if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(message.to)) {
     throw new Error("A valid recipient email address is required.");
   }
   if (/[\r\n]/.test(message.subject)) {
     throw new Error("Email subject must not contain line breaks.");
+  }
+  if (message.messageId && !/^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$/.test(message.messageId)) {
+    throw new Error("Email message id is invalid.");
   }
 
   const connection = await Deno.connectTls({ hostname, port });
