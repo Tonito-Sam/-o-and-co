@@ -18,6 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BrandLogo } from "@/components/BrandLogo";
 import { UnionStationBookingDialog } from "@/components/UnionStationBookingDialog";
 import { UnionStationMenuPicker } from "@/components/UnionStationMenuPicker";
+import { PublicBookingSpaceSelect } from "@/components/booking/PublicBookingSpaceSelect";
 import { MobileHome } from "@/components/welcome/MobileHome";
 import { HeroVideoTreatment } from "@/components/welcome/HeroVideoTreatment";
 import { VirtualTour } from "@/components/VirtualTour";
@@ -1372,20 +1373,14 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-medium">Space to tour</label>
-                  <select value={tourSpaceId} onChange={(e) => setTourSpaceId(e.target.value)} disabled={spacesLoading || tourSpaces.length === 0} className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm">
-                    <option value="">{spacesLoading ? "Loading available spaces…" : "Select a space"}</option>
-                    {tourSpaces.map((space) => (
-                      <option key={space.id} value={space.id}>
-                        {space.space_name} · {space.capacity === null ? "Capacity not recorded" : `${space.capacity} people`} · {space.area_sqm === null ? "Size not recorded" : `${space.area_sqm} m²`}
-                      </option>
-                    ))}
-                  </select>
+                  <PublicBookingSpaceSelect
+                    value={tourSpaceId}
+                    spaces={tourSpaces}
+                    onChange={setTourSpaceId}
+                    disabled={spacesLoading}
+                    placeholder={spacesLoading ? "Loading available spaces…" : "Select a space"}
+                  />
                 </div>
-                {selectedTourSpace ? (
-                  <p className="sm:col-span-2 -mt-2 text-xs text-muted-foreground">
-                    {selectedTourSpace.space_name} · {selectedTourSpace.capacity === null ? "Capacity not recorded" : `${selectedTourSpace.capacity} people`} · {selectedTourSpace.area_sqm === null ? "Size not recorded" : `${selectedTourSpace.area_sqm} m²`}
-                  </p>
-                ) : null}
                 {!spacesLoading && !spacesError && tourSpaces.length === 0 ? (
                   <p className="sm:col-span-2 text-sm text-muted-foreground">
                     No tourable spaces are listed for this branch yet. Please contact the branch team.
@@ -1535,20 +1530,14 @@ function BookingSection({ open, onOpenChange, onOpenBooking, initialBranch, init
                 </div>
                 <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-xs font-medium">{isLeaseRequest ? "Office available for lease" : spaceKind === "day_office" ? "Day office" : "Boardroom / meeting room"}</label>
-                  <select value={spaceId} onChange={(e) => setSpaceId(e.target.value)} disabled={spacesLoading || activeRequestSpaces.length === 0} className="w-full rounded-md border border-input bg-muted/30 px-3 py-2 text-sm">
-                    <option value="">{spacesLoading ? "Loading available spaces…" : "Select a space"}</option>
-                    {activeRequestSpaces.map((space) => (
-                      <option key={space.id} value={space.id}>
-                        {space.space_name} · {space.capacity === null ? "Capacity not recorded" : `${space.capacity} people`} · {space.area_sqm === null ? "Size not recorded" : `${space.area_sqm} m²`}
-                      </option>
-                    ))}
-                  </select>
+                  <PublicBookingSpaceSelect
+                    value={spaceId}
+                    spaces={activeRequestSpaces}
+                    onChange={setSpaceId}
+                    disabled={spacesLoading}
+                    placeholder={spacesLoading ? "Loading available spaces…" : "Select a space"}
+                  />
                 </div>
-                {selectedRequestSpace ? (
-                  <p className="sm:col-span-2 -mt-2 text-xs text-muted-foreground">
-                    {selectedRequestSpace.space_name} · {selectedRequestSpace.capacity === null ? "Capacity not recorded" : `${selectedRequestSpace.capacity} people`} · {selectedRequestSpace.area_sqm === null ? "Size not recorded" : `${selectedRequestSpace.area_sqm} m²`}
-                  </p>
-                ) : null}
                 {!spacesLoading && !spacesError && activeRequestSpaces.length === 0 ? (
                   <p className="sm:col-span-2 text-sm text-muted-foreground">
                     {isLeaseRequest

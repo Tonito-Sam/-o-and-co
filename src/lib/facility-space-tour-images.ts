@@ -30,6 +30,20 @@ const kyalamiVacantOfficeImages: Record<string, string> = {
 };
 
 export function getFacilitySpaceTourImages(space: FacilitySpaceTourImageRequest) {
+  if (space.category === "meeting_room" && space.branch_name === "Kyalami") {
+    const name = space.name.toLowerCase();
+    if (name.includes("auditorium")) {
+      return [
+        "/kyalami/auditorium-1.jpg",
+        "/kyalami/auditorium-2.jpg",
+        "/kyalami/auditorium-3.jpg",
+        "/kyalami/auditorium-4.jpg",
+      ];
+    }
+    if (name.includes("conservatory")) return ["/kyalami/conservatory-boardroom.jpg"];
+    if (name.includes("yellow wood")) return ["/kyalami/yellow-wood-boardroom.jpg"];
+  }
+
   if (space.category === "meeting_room" && space.branch_name === "Rosebank") {
     const boardroomImages = [rosebankBoardroom1, rosebankBoardroom2, rosebankBoardroom3];
     const numberedBoardroom = space.name.match(/boardroom\s+(\d+)/i);

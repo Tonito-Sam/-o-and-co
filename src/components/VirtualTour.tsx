@@ -3,13 +3,26 @@ import { useCallback, useEffect, useState, useMemo, useRef } from "react";
 import { motion, AnimatePresence, useReducedMotion, type Variants } from "framer-motion";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { ChevronLeft, ChevronRight, Play, Pause, MapPin, ArrowRight, Compass, RotateCw, Volume2, VolumeX, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Play,
+  Pause,
+  MapPin,
+  ArrowRight,
+  Compass,
+  RotateCw,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import type { Tour } from "@/lib/tours";
 import { releaseTourOrientation } from "@/lib/tour-orientation";
 import { PannellumViewer, type PannellumHotspot } from "@/components/PannellumViewer";
 import { toast } from "sonner";
 import unionStationLogo from "../../WhatsApp Image 2026-12-04 at 11.07.56 AM.jpeg";
+import { photoEnhancementFilterClass } from "@/lib/photo-enhancement";
 
 const EMPTY_SPACES: Tour["spaces"] = [];
 const decodedTourImages = new Map<string, Promise<void>>();
@@ -41,12 +54,10 @@ function preloadTourImage(src: string): Promise<void> {
   return decoding;
 }
 
-/**
- * AI-style enhancement class — crisp, vibrant, slightly sharpened look.
- */
+/** Applies a consistent contrast, color, and brightness treatment to tour photos. */
 const AI_ENHANCED_IMAGE_CLASS =
   "transform-gpu object-cover will-change-transform backface-visibility-hidden " +
-  "[filter:contrast(1.08)_saturate(1.16)_brightness(1.03)]";
+  photoEnhancementFilterClass;
 
 /* ------------------------------------------------------------------ */
 /*  CINEMATIC TRANSITION SYSTEM                                        */
@@ -119,27 +130,26 @@ export function VirtualTour({
   const space = spaces[idx];
   const imageCount = space?.images?.length ?? 1;
 
-  const navigateToView = useCallback(async (
-    spaceIndex: number,
-    nextImageIndex: number,
-    direction: 1 | -1,
-  ) => {
-    const nextSpace = spaces[spaceIndex];
-    const nextImage = nextSpace?.images?.[nextImageIndex] ?? nextSpace?.image;
-    if (!nextSpace || !nextImage || navigationInProgressRef.current) return;
+  const navigateToView = useCallback(
+    async (spaceIndex: number, nextImageIndex: number, direction: 1 | -1) => {
+      const nextSpace = spaces[spaceIndex];
+      const nextImage = nextSpace?.images?.[nextImageIndex] ?? nextSpace?.image;
+      if (!nextSpace || !nextImage || navigationInProgressRef.current) return;
 
-    navigationInProgressRef.current = true;
-    try {
-      await preloadTourImage(nextImage);
-      setNavigationDirection(direction);
-      setIdx(spaceIndex);
-      setImageIndex(nextImageIndex);
-    } catch {
-      toast.error(`Unable to load ${nextSpace.name}. Please try again.`);
-    } finally {
-      navigationInProgressRef.current = false;
-    }
-  }, [spaces]);
+      navigationInProgressRef.current = true;
+      try {
+        await preloadTourImage(nextImage);
+        setNavigationDirection(direction);
+        setIdx(spaceIndex);
+        setImageIndex(nextImageIndex);
+      } catch {
+        toast.error(`Unable to load ${nextSpace.name}. Please try again.`);
+      } finally {
+        navigationInProgressRef.current = false;
+      }
+    },
+    [spaces],
+  );
 
   useEffect(() => {
     if (!open) releaseTourOrientation();
@@ -194,9 +204,8 @@ export function VirtualTour({
   useEffect(() => {
     if (!open || !playing || spaces.length < 2) return;
     const timer = window.setTimeout(() => {
-      const nextSpaceIndex = imageIndex < imageCount - 1
-        ? idx
-        : Math.min(idx + 1, spaces.length - 1);
+      const nextSpaceIndex =
+        imageIndex < imageCount - 1 ? idx : Math.min(idx + 1, spaces.length - 1);
       const nextImageIndex = imageIndex < imageCount - 1 ? imageIndex + 1 : 0;
       void navigateToView(nextSpaceIndex, nextImageIndex, 1);
     }, 7000);
@@ -207,30 +216,28 @@ export function VirtualTour({
     if (idx === spaces.length - 1) setPlaying(false);
   }, [idx, spaces.length]);
 
-  const goToSpace = useCallback((id: string) => {
-    const spaceIndex = spaces.findIndex((candidate) => candidate.id === id);
-    if (spaceIndex >= 0) {
-      void navigateToView(spaceIndex, 0, spaceIndex >= idx ? 1 : -1);
-    }
-  }, [idx, navigateToView, spaces]);
+  const goToSpace = useCallback(
+    (id: string) => {
+      const spaceIndex = spaces.findIndex((candidate) => candidate.id === id);
+      if (spaceIndex >= 0) {
+        void navigateToView(spaceIndex, 0, spaceIndex >= idx ? 1 : -1);
+      }
+    },
+    [idx, navigateToView, spaces],
+  );
 
   const goToNextView = useCallback(() => {
     if (!spaces.length) return;
-    const nextSpaceIndex = imageIndex < imageCount - 1
-      ? idx
-      : (idx + 1) % spaces.length;
+    const nextSpaceIndex = imageIndex < imageCount - 1 ? idx : (idx + 1) % spaces.length;
     const nextImageIndex = imageIndex < imageCount - 1 ? imageIndex + 1 : 0;
     void navigateToView(nextSpaceIndex, nextImageIndex, 1);
   }, [idx, imageCount, imageIndex, navigateToView, spaces.length]);
 
   const goToPreviousView = useCallback(() => {
     if (!spaces.length) return;
-    const previousIndex = imageIndex > 0
-      ? idx
-      : (idx - 1 + spaces.length) % spaces.length;
-    const previousImageIndex = imageIndex > 0
-      ? imageIndex - 1
-      : (spaces[previousIndex]?.images?.length ?? 1) - 1;
+    const previousIndex = imageIndex > 0 ? idx : (idx - 1 + spaces.length) % spaces.length;
+    const previousImageIndex =
+      imageIndex > 0 ? imageIndex - 1 : (spaces[previousIndex]?.images?.length ?? 1) - 1;
     void navigateToView(previousIndex, previousImageIndex, -1);
   }, [idx, imageIndex, navigateToView, spaces]);
 
@@ -278,7 +285,9 @@ export function VirtualTour({
   );
 
   const layout = (
-    <div className={`virtual-tour-layout grid h-full min-h-0 md:grid-cols-[minmax(0,1fr)_320px] ${mode === "dialog" ? "md:h-[85vh] md:max-h-[760px]" : ""}`}>
+    <div
+      className={`virtual-tour-layout grid h-full min-h-0 md:grid-cols-[minmax(0,1fr)_320px] ${mode === "dialog" ? "md:h-[85vh] md:max-h-[760px]" : ""}`}
+    >
       {/* ---- Stage ---- */}
       <div className="virtual-tour-stage relative min-h-0 overflow-hidden bg-zinc-900">
         {space.isClosingFrame ? (
@@ -339,7 +348,7 @@ export function VirtualTour({
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 0.28 }}
-                  transition={{ duration: 0.8, ease: "easeOut" }}
+                transition={{ duration: 0.8, ease: "easeOut" }}
                 className="pointer-events-none absolute inset-0 mix-blend-soft-light"
                 style={{
                   background:
@@ -351,14 +360,13 @@ export function VirtualTour({
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 0.42 }}
-                  transition={{ duration: 0.8, ease: "easeOut" }}
+                transition={{ duration: 0.8, ease: "easeOut" }}
                 className="pointer-events-none absolute inset-0"
                 style={{
                   background:
                     "radial-gradient(circle at 50% 45%, transparent 38%, rgba(0,0,0,0.45) 100%)",
                 }}
               />
-
             </motion.div>
           </AnimatePresence>
         )}
@@ -380,7 +388,9 @@ export function VirtualTour({
           />
         )}
 
-        {!space.isClosingFrame && !space.panorama && showHotspots &&
+        {!space.isClosingFrame &&
+          !space.panorama &&
+          showHotspots &&
           space.hotspots?.map((h, i) => (
             <button
               key={i}
@@ -433,7 +443,11 @@ export function VirtualTour({
           <button
             onClick={() => void toggleSoundtrack()}
             className="grid size-9 place-items-center rounded-full bg-black/60 text-white backdrop-blur"
-            aria-label={soundtrackPlaying ? `Mute ${tour.branchName} soundtrack` : `Play ${tour.branchName} soundtrack`}
+            aria-label={
+              soundtrackPlaying
+                ? `Mute ${tour.branchName} soundtrack`
+                : `Play ${tour.branchName} soundtrack`
+            }
             aria-pressed={soundtrackPlaying}
             title={soundtrackPlaying ? "Mute soundtrack" : "Play soundtrack"}
           >
@@ -531,7 +545,9 @@ export function VirtualTour({
                 </div>
               </div>
               {s.panorama && (
-                <span className="relative z-10 shrink-0 text-[10px] uppercase tracking-wider text-white/40">360°</span>
+                <span className="relative z-10 shrink-0 text-[10px] uppercase tracking-wider text-white/40">
+                  360°
+                </span>
               )}
             </motion.button>
           ))}

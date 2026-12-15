@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { getFacilitySpaceTourImages } from "@/lib/facility-space-tour-images";
+import { photoEnhancementFilterClass } from "@/lib/photo-enhancement";
 import { getSupabaseClient } from "@/lib/supabase";
 
 type GalleryPhotoRow = {
@@ -64,7 +65,15 @@ type AvailableFacilitySpacesGalleryProps = {
   onBookSpace?: (space: BookableGallerySpace) => void;
 };
 
-function LandscapeCardImage({ photos, alt }: { photos: GalleryPhoto[]; alt: string }) {
+function LandscapeCardImage({
+  photos,
+  alt,
+  enhance = false,
+}: {
+  photos: GalleryPhoto[];
+  alt: string;
+  enhance?: boolean;
+}) {
   const [photoIndex, setPhotoIndex] = useState(0);
   const [verifiedLandscape, setVerifiedLandscape] = useState(false);
   const photo = photos[photoIndex] ?? null;
@@ -81,7 +90,9 @@ function LandscapeCardImage({ photos, alt }: { photos: GalleryPhoto[]; alt: stri
           key={photo.id}
           src={photo.url}
           alt={alt}
-          className="h-full w-full object-cover transition group-hover:scale-[1.02]"
+          className={`h-full w-full object-cover transition group-hover:scale-[1.02] ${
+            enhance ? photoEnhancementFilterClass : ""
+          }`}
           style={{
             visibility: photo.isKnownLandscape || verifiedLandscape ? "visible" : "hidden",
           }}
@@ -276,7 +287,11 @@ export function AvailableFacilitySpacesGallery({
                 }}
                 aria-label={`View photos of ${space.name}`}
               >
-                <LandscapeCardImage photos={space.photos} alt={space.name} />
+                <LandscapeCardImage
+                  photos={space.photos}
+                  alt={space.name}
+                  enhance={space.branch_name === "Kyalami"}
+                />
                 <div className="space-y-2 p-3">
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-medium">{space.name}</span>
@@ -339,7 +354,9 @@ export function AvailableFacilitySpacesGallery({
                 <img
                   src={selectedPhoto.url}
                   alt={selectedPhoto.caption || selectedPhoto.source_filename}
-                  className="max-h-[70vh] w-full rounded-md object-contain"
+                  className={`max-h-[70vh] w-full rounded-md object-contain ${
+                    selectedSpace?.branch_name === "Kyalami" ? photoEnhancementFilterClass : ""
+                  }`}
                   style={{ visibility: selectedPhotoIsLandscape ? "visible" : "hidden" }}
                   onLoad={(event) => {
                     const image = event.currentTarget;
