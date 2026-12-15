@@ -8,7 +8,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Images,
+  Eye,
   MapPin,
   Play,
 } from "lucide-react";
@@ -769,8 +769,8 @@ export function UnionStationBookingDialog({
                         className="mt-3 h-8 gap-1.5 px-2.5 text-xs"
                         onClick={() => openSpacePhotos(space)}
                       >
-                        <Images className="size-3.5" aria-hidden="true" />
-                        View photos
+                        <Eye className="size-3.5" aria-hidden="true" />
+                        View space
                       </Button>
                     </div>
                   </div>

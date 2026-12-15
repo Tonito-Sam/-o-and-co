@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Images, LoaderCircle } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { ChevronDown, ChevronLeft, ChevronRight, Eye, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -254,16 +253,14 @@ export function PublicBookingSpaceSelect({
                 </Button>
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
-                  aria-label={`View photos of ${space.space_name}`}
-                  className="shrink-0 px-1.5"
+                  aria-label={`View space: ${space.space_name}`}
+                  className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
                   onClick={() => openPhotos(space)}
                 >
-                  <Badge variant="outline" className="gap-1 whitespace-nowrap">
-                    <Images className="size-3.5" aria-hidden="true" />
-                    View photos
-                  </Badge>
+                  <Eye className="size-3.5" aria-hidden="true" />
+                  View space
                 </Button>
               </div>
             ))}
