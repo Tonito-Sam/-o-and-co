@@ -113,7 +113,7 @@ function AboutOfficeAndCoPage() {
             <div className="absolute -bottom-6 -left-5 size-40 rounded-full bg-primary/10 blur-3xl" />
             <div className="relative overflow-hidden rounded-[2rem] border border-white bg-white p-2 shadow-xl">
               <img
-                src="/kyalami/hero-boardroom.jpg"
+                src="/kyalami-enhanced/hero-boardroom.jpg"
                 alt="A bright, glass-walled Office & Co meeting space"
                 className="aspect-[4/3] w-full rounded-[1.5rem] object-cover"
                 fetchPriority="high"

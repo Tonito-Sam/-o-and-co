@@ -91,7 +91,7 @@ function LandscapeCardImage({
           src={photo.url}
           alt={alt}
           className={`h-full w-full object-cover transition group-hover:scale-[1.02] ${
-            enhance ? photoEnhancementFilterClass : ""
+            enhance && !photo.id.startsWith("tour-") ? photoEnhancementFilterClass : ""
           }`}
           style={{
             visibility: photo.isKnownLandscape || verifiedLandscape ? "visible" : "hidden",
@@ -355,7 +355,10 @@ export function AvailableFacilitySpacesGallery({
                   src={selectedPhoto.url}
                   alt={selectedPhoto.caption || selectedPhoto.source_filename}
                   className={`max-h-[70vh] w-full rounded-md object-contain ${
-                    selectedSpace?.branch_name === "Kyalami" ? photoEnhancementFilterClass : ""
+                    selectedSpace?.branch_name === "Kyalami" &&
+                    !selectedPhoto.id.startsWith("tour-")
+                      ? photoEnhancementFilterClass
+                      : ""
                   }`}
                   style={{ visibility: selectedPhotoIsLandscape ? "visible" : "hidden" }}
                   onLoad={(event) => {

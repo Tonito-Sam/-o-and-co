@@ -35,16 +35,19 @@ export type Tour = {
   spaces: TourSpace[];
 };
 
-const kyalamiPhotos = import.meta.glob<string>("../assets/virtual-tour/kyalami/*.jpg", {
+const kyalamiPhotos = import.meta.glob<string>("../assets/virtual-tour/kyalami-enhanced/*.jpg", {
   eager: true,
   query: "?url",
   import: "default",
 });
-const kyalamiSpacePhotos = import.meta.glob<string>("../assets/virtual-tour/kyalami-spaces/*.jpg", {
-  eager: true,
-  query: "?url",
-  import: "default",
-});
+const kyalamiSpacePhotos = import.meta.glob<string>(
+  "../assets/virtual-tour/kyalami-spaces-enhanced/*.jpg",
+  {
+    eager: true,
+    query: "?url",
+    import: "default",
+  },
+);
 const rosebankPhotos = import.meta.glob<string>("../assets/virtual-tour/rosebank/*.jpg", {
   eager: true,
   query: "?url",

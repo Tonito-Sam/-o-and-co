@@ -307,7 +307,9 @@ export function PublicBookingSpaceSelect({
                   src={selectedPhoto.url}
                   alt={selectedPhoto.caption || `${photoSpace?.space_name ?? "Space"} photo`}
                   className={`max-h-[70vh] w-full object-contain ${
-                    photoSpace?.branch_name === "Kyalami" ? photoEnhancementFilterClass : ""
+                    photoSpace?.branch_name === "Kyalami" && !selectedPhoto.id.startsWith("static-")
+                      ? photoEnhancementFilterClass
+                      : ""
                   }`}
                 />
                 {photos.length > 1 ? (

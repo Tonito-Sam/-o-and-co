@@ -1,10 +1,10 @@
-import kyalamiOffice202 from "../assets/virtual-tour/kyalami-vacant/office-202/IMG_20260915_092042.jpg";
-import kyalamiOffice209 from "../assets/virtual-tour/kyalami-vacant/office-209/IMG_20260914_092107.jpg";
-import kyalamiOffice210 from "../assets/virtual-tour/kyalami-vacant/office-210/IMG_20260914_092203.jpg";
-import kyalamiOffice211 from "../assets/virtual-tour/kyalami-vacant/office-211/IMG_20260914_092430.jpg";
-import kyalamiOffice317 from "../assets/virtual-tour/kyalami-vacant/office-317/IMG_20260703_105831.jpg";
-import kyalamiOffice318 from "../assets/virtual-tour/kyalami-vacant/office-318/IMG_20260703_105925.jpg";
-import kyalamiOffice320 from "../assets/virtual-tour/kyalami-vacant/office-320/IMG_20260703_105421.jpg";
+import kyalamiOffice202 from "../assets/virtual-tour/kyalami-vacant-enhanced/office-202/IMG_20260915_092042.jpg";
+import kyalamiOffice209 from "../assets/virtual-tour/kyalami-vacant-enhanced/office-209/IMG_20260914_092107.jpg";
+import kyalamiOffice210 from "../assets/virtual-tour/kyalami-vacant-enhanced/office-210/IMG_20260914_092203.jpg";
+import kyalamiOffice211 from "../assets/virtual-tour/kyalami-vacant-enhanced/office-211/IMG_20260914_092430.jpg";
+import kyalamiOffice317 from "../assets/virtual-tour/kyalami-vacant-enhanced/office-317/IMG_20260703_105831.jpg";
+import kyalamiOffice318 from "../assets/virtual-tour/kyalami-vacant-enhanced/office-318/IMG_20260703_105925.jpg";
+import kyalamiOffice320 from "../assets/virtual-tour/kyalami-vacant-enhanced/office-320/IMG_20260703_105421.jpg";
 import rosebankBoardroom1 from "../assets/virtual-tour/rosebank/rosebank-boardroom-enhanced.jpg";
 import rosebankBoardroom2 from "../assets/virtual-tour/rosebank/rosebank-boardroom-2-enhanced.jpg";
 import rosebankBoardroom3 from "../assets/virtual-tour/rosebank/rosebank-boardroom-3-enhanced.jpg";
@@ -34,14 +34,14 @@ export function getFacilitySpaceTourImages(space: FacilitySpaceTourImageRequest)
     const name = space.name.toLowerCase();
     if (name.includes("auditorium")) {
       return [
-        "/kyalami/auditorium-1.jpg",
-        "/kyalami/auditorium-2.jpg",
-        "/kyalami/auditorium-3.jpg",
-        "/kyalami/auditorium-4.jpg",
+        "/kyalami-enhanced/auditorium-1.jpg",
+        "/kyalami-enhanced/auditorium-2.jpg",
+        "/kyalami-enhanced/auditorium-3.jpg",
+        "/kyalami-enhanced/auditorium-4.jpg",
       ];
     }
-    if (name.includes("conservatory")) return ["/kyalami/conservatory-boardroom.jpg"];
-    if (name.includes("yellow wood")) return ["/kyalami/yellow-wood-boardroom.jpg"];
+    if (name.includes("conservatory")) return ["/kyalami-enhanced/conservatory-boardroom.jpg"];
+    if (name.includes("yellow wood")) return ["/kyalami-enhanced/yellow-wood-boardroom.jpg"];
   }
 
   if (space.category === "meeting_room" && space.branch_name === "Rosebank") {

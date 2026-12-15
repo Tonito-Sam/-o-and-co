@@ -54,10 +54,8 @@ function preloadTourImage(src: string): Promise<void> {
   return decoding;
 }
 
-/** Applies a consistent contrast, color, and brightness treatment to tour photos. */
-const AI_ENHANCED_IMAGE_CLASS =
-  "transform-gpu object-cover will-change-transform backface-visibility-hidden " +
-  photoEnhancementFilterClass;
+const TOUR_IMAGE_CLASS =
+  "transform-gpu object-cover will-change-transform backface-visibility-hidden";
 
 /* ------------------------------------------------------------------ */
 /*  CINEMATIC TRANSITION SYSTEM                                        */
@@ -341,7 +339,9 @@ export function VirtualTour({
               <img
                 src={currentImage}
                 alt={space.name}
-                className={`absolute inset-0 h-full w-full ${AI_ENHANCED_IMAGE_CLASS}`}
+                className={`absolute inset-0 h-full w-full ${TOUR_IMAGE_CLASS} ${
+                  tour.id === "kyalami" ? "" : photoEnhancementFilterClass
+                }`}
               />
 
               {/* Layer 2: warm highlight bloom — fades in after the photo resolves */}
